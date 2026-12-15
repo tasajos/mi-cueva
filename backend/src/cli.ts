@@ -26,7 +26,7 @@ export async function runCli(args: string[]): Promise<boolean> {
     const f = await bajarDeDrive(id);
     await borrarDeDrive(id);
     console.log(`Drive OK: subida, lectura (${f.data.length} bytes) y papelera funcionan.`);
-    return;
+    return true;
   }
   if (cmd === 'migrate') {
     const dir = [path.join(__dirname, '..', 'database'), path.join(process.cwd(), 'database')].find(d => fs.existsSync(d));
