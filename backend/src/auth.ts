@@ -1,0 +1,36 @@
+import type { Request, Response, NextFunction } from 'express';
+import jwt from 'jsonwebtoken';
+import { config } from './config';
+import { q } from './db';
+
+export type Role = 'student' | 'owner' | 'admin';
+export interface AuthUser { id: number; role: Role; full_name: string; email: string; whatsapp: string | null; university_id: number | null }
+declare global { namespace Express { interface Request { user?: AuthUser } } }
+
+const COOKIE = 'mc_session';
+
+export function setSession(res: Response, u: { id: number; role: Role }) {
+  const token = jwt.sign({ sub: u.id, role: u.role }, config.jwtSecret, { expiresIn: '7d' });
+  res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: config.cookieSecure, maxAge: 7 * 24 * 3600 * 1000, path: '/' });
+}
+export function clearSession(res: Response) { res.clearCookie(COOKIE, { path: '/' }); }
+
+export async function loadUser(req: Request, _res: Response, next: NextFunction) {
+  const token = req.cookies?.[COOKIE];
+  if (!token) return next();
+  try {
+    const p = jwt.verify(token, config.jwtSecret) as any;
+    const [u] = await q<AuthUser & { status: string }>('SELECT id, role, full_name, email, whatsapp, university_id, status FROM users WHERE id=?', [p.sub]);
+    if (u && u.status === 'active') req.user = { id: u.id, role: u.role, full_name: u.full_name, email: u.email, whatsapp: u.whatsapp, university_id: u.university_id };
+  } catch { /* sesión inválida */ }
+  next();
+}
+
+export const requireAuth = (req: Request, res: Response, next: NextFunction) =>
+  req.user ? next() : res.status(401).json({ error: 'Necesitas iniciar sesión.' });
+
+export const requireRole = (...roles: Role[]) => (req: Request, res: Response, next: NextFunction) => {
+  if (!req.user) return res.status(401).json({ error: 'Necesitas iniciar sesión.' });
+  if (!roles.includes(req.user.role)) return res.status(403).json({ error: 'No tienes permiso para esto.' });
+  next();
+};
