@@ -20,7 +20,7 @@ function Inmuebles() {
   };
   const del = async (p: Property) => { if (!(await confirmDialog({ title: '¿Eliminar este inmueble?', message: `"${p.title}" se borrará definitivamente con sus fotos y consultas.`, ok: 'Eliminar', danger: true }))) return; await api(`/admin/properties/${p.id}`, { method: 'DELETE' }); load(); };
   return <>
-    <div className="tabs">{['pending', 'published', 'paused', 'rejected', 'rented', 'all'].map(s => <button key={s} type="button" aria-pressed={st === s} onClick={() => setSt(s)}>{s === 'all' ? 'Todos' : STATUS[s]}</button>)}</div>
+    <div className="stchips">{['pending', 'published', 'paused', 'rejected', 'rented', 'all'].map(s => <button key={s} type="button" className={`stc st-${s}`} aria-pressed={st === s} onClick={() => setSt(s)}><i />{s === 'all' ? 'Todos' : STATUS[s]}</button>)}</div>
     {items && items.length === 0 && <Empty icon="check">No hay inmuebles en este estado.</Empty>}
     {(items || []).map(p => (
       <div className="lrow" key={p.id}>
@@ -188,7 +188,8 @@ export default function Admin() {
   const { user } = useAuth();
   const [tab, setTab] = useState<'inm' | 'usr' | 'cat'>('inm');
   const [s, setS] = useState<any>(null);
-  useEffect(() => { api('/admin/stats').then(setS).catch(() => {}); }, [tab]);
+  const [nUnis, setNUnis] = useState<number | undefined>();
+  useEffect(() => { api('/admin/stats').then(setS).catch(() => {}); api<University[]>('/universities').then(u => setNUnis(u.length)).catch(() => {}); }, [tab]);
   const tiles = s ? [
     { k: 'Por revisar', v: s.properties.pending, i: 'eye', c: 'amber', go: () => setTab('inm') },
     { k: 'Publicados', v: s.properties.published, i: 'home', c: 'green' },
@@ -208,10 +209,18 @@ export default function Admin() {
       {s && <div className="kpis">{tiles.map(t =>
         <button key={t.k} type="button" className={`kpi k-${t.c}`} onClick={t.go} disabled={!t.go}>
           <span className="ki"><Icon n={t.i} s={20} /></span><b>{t.v}</b><span>{t.k}</span></button>)}</div>}
-      <div className="tabs pill">
-        <button type="button" aria-pressed={tab === 'inm'} onClick={() => setTab('inm')}><Icon n="home" s={17} />Inmuebles</button>
-        <button type="button" aria-pressed={tab === 'usr'} onClick={() => setTab('usr')}><Icon n="users" s={17} />Usuarios</button>
-        <button type="button" aria-pressed={tab === 'cat'} onClick={() => setTab('cat')}><Icon n="cap" s={17} />Universidades y comodidades</button>
+      <div className="atabs" role="tablist">
+        {[
+          { k: 'inm', icon: 'home', t: 'Inmuebles', d: 'Revisar, aprobar y editar', n: s?.properties.pending, nl: 'por revisar', c: 'k-terra' },
+          { k: 'usr', icon: 'users', t: 'Usuarios', d: 'Cuentas, roles y accesos', n: s ? Object.values(s.users as Record<string, number>).reduce((a, b) => a + b, 0) : undefined, nl: 'cuentas', c: 'k-blue' },
+          { k: 'cat', icon: 'cap', t: 'Universidades y comodidades', d: 'Catálogos y ubicaciones', n: nUnis, nl: 'universidades', c: 'k-violet' },
+        ].map(x => (
+          <button key={x.k} type="button" role="tab" aria-selected={tab === x.k} className={`atab ${x.c}`} onClick={() => setTab(x.k as any)}>
+            <span className="ki"><Icon n={x.icon} s={22} /></span>
+            <span className="at"><b>{x.t}</b><small>{x.d}</small></span>
+            {x.n != null && <span className="an"><b>{x.n}</b><small>{x.nl}</small></span>}
+          </button>
+        ))}
       </div>
       {tab === 'inm' && <Inmuebles />}{tab === 'usr' && <Usuarios />}{tab === 'cat' && <Catalogos />}
     </div>
