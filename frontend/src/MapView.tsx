@@ -5,11 +5,11 @@ import { LayersControl, MapContainer, Marker, TileLayer, useMap, useMapEvents, C
 import type { Property, University } from './api';
 import { money } from './ui';
 
-// Calles: CARTO Voyager (datos de OpenStreetMap servidos por CDN, mucho más rápido que los servidores de OSM)
-export const STREETS = { url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' };
+// Calles: servidor único de OpenStreetMap (CDN con HTTP/2; ya no se recomiendan los subdominios a/b/c)
+export const STREETS = { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '&copy; OpenStreetMap' };
 export const SATELLITE = { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', attribution: 'Imágenes &copy; Esri' };
 
-const TILE_OPTS = { maxZoom: 19, keepBuffer: 4, updateWhenZooming: false, crossOrigin: true } as const;
+const TILE_OPTS = { maxZoom: 19, keepBuffer: 4, updateWhenZooming: false, } as const;
 
 /** Leaflet calcula su tamaño al crearse; si el contenedor cambia (layout, fuentes, sticky) quedan mosaicos sin cargar. */
 function AutoResize() {
