@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type Amenity, type Property, type University } from '../api';
 import { useAuth } from '../auth';
@@ -122,29 +122,47 @@ function Usuarios() {
 
 /** Universidades: lo usan el superadmin y el especialista (este último no puede eliminar). */
 export function Universidades({ canDelete }: { canDelete: boolean }) {
+  const empty = { name: '', city: '', lat: '', lng: '' };
   const [unis, setUnis] = useState<University[]>([]);
-  const [nu, setNu] = useState({ name: '', city: '', lat: '', lng: '' });
+  const [nu, setNu] = useState(empty);
+  const [editId, setEditId] = useState<number | null>(null);
+  const [mapKey, setMapKey] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
   const load = () => { api<University[]>('/universities').then(setUnis); };
   useEffect(load, []);
   const run = async (fn: () => Promise<any>, ok: string) => { try { await fn(); toast(ok); load(); return true; } catch (e: any) { toastError(e.message); return false; } };
+  const edit = (u: University) => {
+    setEditId(u.id); setNu({ name: u.name, city: u.city, lat: String(u.lat), lng: String(u.lng) }); setMapKey(k => k + 1);
+    setTimeout(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
+  const reset = () => { setEditId(null); setNu(empty); setMapKey(k => k + 1); };
   return <>
-    <div className="tscroll"><table className="t"><thead><tr><th>Nombre</th><th>Ciudad</th><th>Ubicación</th>{canDelete && <th></th>}</tr></thead><tbody>
-      {unis.map(u => <tr key={u.id}><td><b>{u.name}</b></td><td>{u.city}</td><td className="note">{Number(u.lat).toFixed(5)}, {Number(u.lng).toFixed(5)}</td>
-        {canDelete && <td><button className="btn sm danger" type="button" onClick={async () => { if (await confirmDialog({ title: '¿Eliminar universidad?', message: u.name, ok: 'Eliminar', danger: true })) run(() => api(`/admin/universities/${u.id}`, { method: 'DELETE' }), 'Universidad eliminada'); }}>Eliminar</button></td>}</tr>)}
+    <div className="tscroll"><table className="t"><thead><tr><th>Nombre</th><th>Ciudad</th><th>Ubicación</th><th></th></tr></thead><tbody>
+      {unis.map(u => <tr key={u.id} className={editId === u.id ? 'editing' : ''}><td><b>{u.name}</b></td><td>{u.city}</td><td className="note">{Number(u.lat).toFixed(5)}, {Number(u.lng).toFixed(5)}</td>
+        <td><div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+          <button className="btn sm ghost" type="button" onClick={() => edit(u)}><Icon n="pin" s={15} />Editar ubicación</button>
+          {canDelete && <button className="btn sm danger" type="button" onClick={async () => { if (await confirmDialog({ title: '¿Eliminar universidad?', message: u.name, ok: 'Eliminar', danger: true })) { await run(() => api(`/admin/universities/${u.id}`, { method: 'DELETE' }), 'Universidad eliminada'); if (editId === u.id) reset(); } }}>Eliminar</button>}
+        </div></td></tr>)}
     </tbody></table></div>
-    <form className="grid2 box" onSubmit={async e => {
+    <form ref={formRef} className={`grid2 box${editId ? ' editbox' : ''}`} onSubmit={async e => {
       e.preventDefault();
       if (nu.lat === '' || nu.lng === '') { toast('Marca la universidad en el mapa.'); return; }
-      if (await run(() => api('/admin/universities', { body: nu }), 'Universidad agregada')) setNu({ name: '', city: '', lat: '', lng: '' });
+      const ok = editId
+        ? await run(() => api(`/admin/universities/${editId}`, { method: 'PUT', body: nu }), 'Universidad actualizada')
+        : await run(() => api('/admin/universities', { body: nu }), 'Universidad agregada');
+      if (ok) reset();
     }}>
-      <h3 style={{ gridColumn: '1/-1', margin: 0 }}>Agregar universidad</h3>
+      <h3 style={{ gridColumn: '1/-1', margin: 0 }}>{editId ? `Editar: ${unis.find(u => u.id === editId)?.name || ''}` : 'Agregar universidad'}</h3>
       <label className="f">Nombre<input className="in" required value={nu.name} onChange={e => setNu({ ...nu, name: e.target.value })} /></label>
       <label className="f">Ciudad<input className="in" required value={nu.city} onChange={e => setNu({ ...nu, city: e.target.value })} /></label>
-      <LocationPicker label={nu.name || 'Universidad'} center={unis[0] ? [Number(unis[0].lat), Number(unis[0].lng)] : [-17.3935, -66.157]}
+      <LocationPicker key={mapKey} label={nu.name || 'Universidad'} center={unis[0] ? [Number(unis[0].lat), Number(unis[0].lng)] : [-17.3935, -66.157]}
         pos={nu.lat !== '' && nu.lng !== '' ? [Number(nu.lat), Number(nu.lng)] : null}
         setPos={([a, c]) => setNu(v => ({ ...v, lat: a.toFixed(6), lng: c.toFixed(6) }))}
-        hint="Busca la universidad por nombre o toca el mapa sobre su entrada principal. Puedes arrastrar el pin para ajustarlo." />
-      <button className="btn" style={{ gridColumn: '1/-1', justifySelf: 'start' }}>Agregar universidad</button>
+        hint={editId ? 'Arrastra el pin o toca el mapa en la nueva ubicación y guarda los cambios.' : 'Busca la universidad por nombre o toca el mapa sobre su entrada principal. Puedes arrastrar el pin para ajustarlo.'} />
+      <div style={{ gridColumn: '1/-1', display: 'flex', gap: 8 }}>
+        <button className="btn">{editId ? 'Guardar cambios' : 'Agregar universidad'}</button>
+        {editId && <button className="btn ghost" type="button" onClick={reset}>Cancelar</button>}
+      </div>
     </form>
   </>;
 }
