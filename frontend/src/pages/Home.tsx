@@ -142,6 +142,18 @@ export default function Home() {
           </div>
           <div className="perks"><span><Icon n="check" s={14} />Publicaciones revisadas</span><span><Icon n="pin" s={14} />Distancia a tu facultad</span><span><Icon n="check" s={14} />Sin comisiones</span></div>
         </div>
+        <div className="hlogo" aria-hidden="true">
+          <div className="ring">
+            <svg viewBox="2 4 28 25" xmlns="http://www.w3.org/2000/svg">
+              <rect x="7.5" y="22" width="4.5" height="5.5" rx="1.6" fill="#A7D86E" /><rect x="18" y="22" width="4.5" height="5.5" rx="1.6" fill="#A7D86E" />
+              <circle cx="26.8" cy="20.6" r="2.9" fill="#A7D86E" /><circle cx="27.7" cy="19.9" r=".75" fill="#1E2A22" />
+              <path d="M4.5 24a10.5 9 0 0 1 21 0z" fill="#52B788" /><path d="M7 24a8 6 0 0 1 16 0" stroke="#2D6A4F" strokeWidth="1.3" fill="none" />
+              <rect x="11.8" y="10.5" width="6.4" height="5.5" fill="#FFF4E0" /><path d="M10.4 11.2L15 6.4l4.6 4.8z" fill="#E4572E" />
+              <rect x="14" y="12.6" width="2" height="3.4" fill="#3D5A80" />
+            </svg>
+          </div>
+          <b>Micueva</b>
+        </div>
       </section>
 
       <Carousel />
