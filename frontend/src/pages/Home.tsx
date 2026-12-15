@@ -158,7 +158,12 @@ export default function Home() {
 
       <Carousel />
 
-      <div className="chips" role="toolbar" aria-label="Filtros">
+      <div className="fpanel" role="toolbar" aria-label="Filtros">
+        <div className="fhead">
+          <span className="ft"><Icon n="grid" s={16} />Filtra a tu medida</span>
+          {active && <button className="fclear" type="button" onClick={() => setF({ ...F0, radius: f.radius })}><Icon n="x" s={14} />Limpiar filtros</button>}
+        </div>
+        <div className="chips">
         <button className="chip" style={FC.garage} aria-pressed={f.garage} onClick={() => set({ garage: !f.garage })}><span className="dot"><Icon n="car" s={16} /></span>Garaje</button>
         <button className="chip" style={FC.pets} aria-pressed={f.pets} onClick={() => set({ pets: !f.pets })}><span className="dot"><Icon n="paw" s={16} /></span>Mascotas</button>
         <button className="chip" style={FC.internet} aria-pressed={f.internet === 'shared'} onClick={() => set({ internet: f.internet === 'shared' ? '' : 'shared' })}><span className="dot"><Icon n="wifi" s={16} /></span>Internet compartido</button>
@@ -166,11 +171,13 @@ export default function Home() {
         <button className="chip" style={FC.transport} aria-pressed={f.transport} onClick={() => set({ transport: !f.transport })}><span className="dot"><Icon n="bus" s={16} /></span>Transporte cerca</button>
         <button className="chip" style={FC.furnished} aria-pressed={f.furnished} onClick={() => set({ furnished: !f.furnished })}><span className="dot"><Icon n="sofa" s={16} /></span>Amoblado</button>
         <button className="chip" style={FC.bathroom} aria-pressed={f.bathroom} onClick={() => set({ bathroom: !f.bathroom })}><span className="dot"><Icon n="bath" s={16} /></span>Baño privado</button>
-        <label className="sel">Tipo<select value={f.type} onChange={e => set({ type: e.target.value })}><option value="">Todos</option>{Object.entries(TYPE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-        <label className="sel">Hasta<select value={f.maxPrice} onChange={e => set({ maxPrice: e.target.value })}><option value="">Cualquier precio</option>{[500, 800, 1000, 1500, 2000, 3000].map(n => <option key={n} value={n}>{money(n)}</option>)}</select></label>
-        <label className="sel">Para<select value={f.gender} onChange={e => set({ gender: e.target.value })}><option value="">Todos</option><option value="women">Mujeres</option><option value="men">Varones</option></select></label>
-        <label className="sel">Radio<select value={f.radius} onChange={e => set({ radius: Number(e.target.value) })}>{[1000, 2000, 3000, 5000, 10000].map(n => <option key={n} value={n}>{n / 1000} km</option>)}</select></label>
-        {active && <button className="chip" type="button" onClick={() => setF({ ...F0, radius: f.radius })}>Limpiar filtros</button>}
+        </div>
+        <div className="sels">
+        <label className="sel"><span className="si"><Icon n="home" s={15} /></span><span className="sl">Tipo</span><select value={f.type} onChange={e => set({ type: e.target.value })}><option value="">Todos</option>{Object.entries(TYPE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+        <label className="sel"><span className="si"><Icon n="bolt" s={15} /></span><span className="sl">Hasta</span><select value={f.maxPrice} onChange={e => set({ maxPrice: e.target.value })}><option value="">Sin límite</option>{[500, 800, 1000, 1500, 2000, 3000].map(n => <option key={n} value={n}>{money(n)}</option>)}</select></label>
+        <label className="sel"><span className="si"><Icon n="users" s={15} /></span><span className="sl">Para</span><select value={f.gender} onChange={e => set({ gender: e.target.value })}><option value="">Todos</option><option value="women">Mujeres</option><option value="men">Varones</option></select></label>
+        <label className="sel"><span className="si"><Icon n="pin" s={15} /></span><span className="sl">Radio</span><select value={f.radius} onChange={e => set({ radius: Number(e.target.value) })}>{[1000, 2000, 3000, 5000, 10000].map(n => <option key={n} value={n}>{n / 1000} km</option>)}</select></label>
+        </div>
       </div>
 
       <div className="split" id="resultados">
