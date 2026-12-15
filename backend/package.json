@@ -6,9 +6,10 @@
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "tsc --noEmit && esbuild src/server.ts --bundle --minify --platform=node --target=node18 --outfile=dist/server.js && esbuild src/scripts/createAdmin.ts --bundle --minify --platform=node --target=node18 --outfile=dist/create-admin.js",
+    "build": "tsc --noEmit && esbuild src/server.ts --bundle --minify --platform=node --target=node18 --outfile=dist/server.js",
     "start": "node dist/server.js",
-    "create-admin": "tsx src/scripts/createAdmin.ts"
+    "create-admin": "node dist/server.js create-admin",
+    "migrate": "node dist/server.js migrate"
   },
   "engines": {
     "node": ">=18"

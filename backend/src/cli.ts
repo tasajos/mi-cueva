@@ -1,0 +1,47 @@
+// Tareas de mantenimiento sin exponer contraseñas en la línea de comandos.
+//   node dist/server.js migrate [--demo]          crea tablas + catálogos (+ anuncios de ejemplo)
+//   node dist/server.js create-admin correo "Nombre"   genera contraseña fuerte y la muestra una vez
+//   node dist/server.js set-admin-hash correo "Nombre" '<hash bcrypt>'
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import bcrypt from 'bcryptjs';
+import mysql from 'mysql2/promise';
+import { config } from './config';
+import { pool, q, exec } from './db';
+
+async function upsertAdmin(email: string, name: string, hash: string) {
+  const [u] = await q('SELECT id FROM users WHERE email=?', [email.toLowerCase()]);
+  if (u) await exec("UPDATE users SET role='admin', status='active', password_hash=?, full_name=? WHERE id=?", [hash, name, u.id]);
+  else await exec("INSERT INTO users (role, full_name, email, password_hash) VALUES ('admin',?,?,?)", [name, email.toLowerCase(), hash]);
+}
+
+export async function runCli(args: string[]): Promise<boolean> {
+  const [cmd, ...rest] = args;
+  if (cmd === 'migrate') {
+    const dir = [path.join(__dirname, '..', 'database'), path.join(process.cwd(), 'database')].find(d => fs.existsSync(d));
+    if (!dir) throw new Error('No encuentro la carpeta database/');
+    const conn = await mysql.createConnection({ ...config.db, multipleStatements: true, charset: 'utf8mb4' });
+    await conn.query(fs.readFileSync(path.join(dir, 'schema.sql'), 'utf8'));
+    const [[{ n }]]: any = await conn.query('SELECT COUNT(*) AS n FROM amenities');
+    if (!n) await conn.query(fs.readFileSync(path.join(dir, 'seeds.sql'), 'utf8'));
+    if (rest.includes('--demo')) {
+      const [[{ d }]]: any = await conn.query("SELECT COUNT(*) AS d FROM properties WHERE title LIKE '[Demo]%'");
+      if (!d) await conn.query(fs.readFileSync(path.join(dir, 'demo.sql'), 'utf8'));
+    }
+    const [t]: any = await conn.query('SHOW TABLES');
+    console.log(`Base de datos lista (${t.length} tablas).`);
+    await conn.end();
+  } else if (cmd === 'create-admin' || cmd === 'set-admin-hash') {
+    const [email, name = 'Superadministrador', hashArg] = rest;
+    if (!email) throw new Error('Falta el correo');
+    const password = cmd === 'create-admin' ? crypto.randomBytes(18).toString('base64url') : '';
+    const hash = cmd === 'create-admin' ? await bcrypt.hash(password, 12) : hashArg;
+    if (!hash?.startsWith('$2')) throw new Error('Hash bcrypt inválido');
+    await upsertAdmin(email, name, hash);
+    console.log(`Superadmin listo: ${email}`);
+    if (password) console.log(`Contraseña: ${password}`);
+  } else return false;
+  await pool.end();
+  return true;
+}

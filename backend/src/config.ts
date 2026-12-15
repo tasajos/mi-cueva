@@ -1,5 +1,11 @@
-import 'dotenv/config';
 import path from 'node:path';
+import fs from 'node:fs';
+import dotenv from 'dotenv';
+
+// Carga .env junto a la app (dist/../.env) o desde el directorio actual
+for (const f of [path.join(__dirname, '..', '.env'), path.join(process.cwd(), '.env')]) {
+  if (fs.existsSync(f)) { dotenv.config({ path: f, quiet: true } as any); break; }
+}
 
 const req = (k: string, def?: string) => {
   const v = process.env[k] ?? def;
