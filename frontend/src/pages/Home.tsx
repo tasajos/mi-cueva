@@ -91,7 +91,14 @@ export default function Home() {
   const [hot, setHot] = useState<number | null>(null);
   const { favs, toggle } = useFavorites();
 
-  useEffect(() => { api<University[]>('/universities').then(u => { setUnis(u); if (!uniId) setUniId(user?.university_id || u[0]?.id || 0); }); }, []); // eslint-disable-line
+  useEffect(() => {
+    api<University[]>('/universities').then(u => {
+      setUnis(u);
+      // Si la universidad guardada ya no existe (se eliminó), usa la del usuario o la primera
+      const ok = (id: any) => u.some(x => x.id === id);
+      if (uniId !== 'me' && !ok(uniId)) setUniId(ok(user?.university_id) ? user!.university_id! : u[0]?.id || 0);
+    }).catch(e => toastError(e.message));
+  }, []); // eslint-disable-line
   useEffect(() => { sessionStorage.setItem('mc_f', JSON.stringify(f)); }, [f]);
   useEffect(() => { if (uniId !== 'me') sessionStorage.setItem('mc_uni', JSON.stringify({ v: uniId })); }, [uniId]);
 
