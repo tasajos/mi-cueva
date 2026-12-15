@@ -389,3 +389,43 @@ form label.chk{display:flex;align-items:center;gap:8px;font-size:14px;color:var(
 .meter span{font-size:12px;color:var(--mute);min-width:52px;text-align:right}
 .meter.m1 i:nth-child(-n+1){background:#DC2626}.meter.m2 i:nth-child(-n+2){background:#F59E0B}.meter.m3 i:nth-child(-n+3){background:#3B82F6}.meter.m4 i:nth-child(-n+4){background:#16A34A}
 @media (max-width:860px){.profgrid{grid-template-columns:1fr}.profhero{flex-direction:column;text-align:center}.pmeta{justify-content:center}}
+
+/* ---------- Ingreso / registro ---------- */
+.authwrap{display:grid;grid-template-columns:1fr 1.05fr;max-width:1040px;margin:36px auto 48px;border:1px solid var(--line);border-radius:20px;overflow:hidden;background:#fff;box-shadow:0 20px 50px -20px rgba(17,24,39,.18)}
+.authside{position:relative;overflow:hidden;padding:40px 36px;color:#fff;display:flex;flex-direction:column;gap:16px;background:linear-gradient(150deg,#1F2F4B 0%,#3D5A80 70%,#4F6E99 100%)}
+.authside::before{content:"";position:absolute;width:320px;height:320px;border-radius:50%;right:-120px;top:-120px;background:rgba(255,200,87,.12)}
+.authside::after{content:"";position:absolute;width:240px;height:240px;border-radius:50%;left:-90px;bottom:-110px;background:rgba(228,87,46,.16)}
+.authside > *{position:relative;z-index:1}
+.abrand{display:flex;align-items:center;gap:10px;font:700 22px Inter,sans-serif}.abrand em{font-style:normal;color:#FFC857}
+.abrand svg{width:40px;height:40px;border-radius:10px;box-shadow:0 0 0 2px rgba(255,255,255,.35)}
+.authside h2{color:#fff;font-size:clamp(24px,2.4vw,30px);line-height:1.2;margin:18px 0 0}
+.authside > p{color:#D6E0EE;margin:0;line-height:1.5}
+.aperks{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:14px}
+.aperks li{display:flex;gap:12px;align-items:flex-start;font-size:14px;color:#D6E0EE;line-height:1.45}
+.aperks li > span{width:36px;height:36px;border-radius:10px;flex:none;display:grid;place-items:center;background:rgba(255,255,255,.12);color:#FFC857}
+.aperks b{display:block;color:#fff;font-weight:600;font-size:15px}
+.afoot{margin-top:auto;padding-top:20px;font-size:13px;color:#AFC0D8}
+.authcard{padding:36px 40px;display:flex;flex-direction:column;gap:6px}
+.authcard h1{font-size:28px;margin:18px 0 0}
+.asub{margin:0 0 10px}
+.aseg{display:grid;grid-template-columns:1fr 1fr;background:var(--soft);padding:4px;border-radius:12px}
+.aseg button{border:0;background:none;height:40px;border-radius:9px;font:600 15px Inter,sans-serif;color:var(--mute);cursor:pointer}
+.aseg button[aria-selected=true]{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(17,24,39,.12)}
+.aroles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 8px}
+.aroles button{display:flex;align-items:center;gap:10px;text-align:left;padding:12px;border-radius:12px;border:1px solid var(--line);background:#fff;cursor:pointer;font:inherit;color:var(--ink);transition:border-color .15s,box-shadow .15s}
+.aroles button small{display:block;color:var(--mute);font-size:12px}
+.aroles .ri{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;background:var(--soft);color:var(--navy);flex:none}
+.aroles button[aria-pressed=true]{border-color:var(--navy);box-shadow:0 0 0 1px var(--navy);background:#F5F8FC}
+.aroles button[aria-pressed=true] .ri{background:var(--navy);color:#fff}
+.aform{display:flex;flex-direction:column;gap:14px}
+.iw{position:relative;display:block}
+.iw > svg{position:absolute;left:13px;top:50%;transform:translateY(-50%);color:#9CA3AF;pointer-events:none}
+.iw .in{padding-left:40px;width:100%}
+.iw .eye{position:absolute;right:8px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--navy);font:600 13px Inter,sans-serif;cursor:pointer;padding:6px 8px;border-radius:6px}
+.iw .eye:hover{background:var(--soft)}
+.abtn{height:48px;font-size:16px;gap:10px;margin-top:4px}
+.aswitch{text-align:center;margin:14px 0 0;font-size:14px;color:var(--mute)}
+.aswitch button{border:0;background:none;color:#E4572E;font:600 14px Inter,sans-serif;cursor:pointer;padding:0}
+.acenter{text-align:center;margin-top:4px}
+@media (max-width:860px){.authwrap{grid-template-columns:1fr;margin:16px auto 32px;border-radius:16px}.authside{padding:24px}.aperks,.afoot,.authside > p{display:none}.authside h2{margin-top:8px;font-size:20px}.authcard{padding:24px 20px}}
+.opt{font-weight:400;color:var(--mute);font-size:13px}
