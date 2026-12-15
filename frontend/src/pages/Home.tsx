@@ -3,17 +3,17 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, type Property, type University } from '../api';
 import { useAuth } from '../auth';
 import { SearchMap } from '../MapView';
-import { Cover, Empty, FC, HeroTurtle, Icon, Scene, Tags, TYPE, dist, money, toast, walk } from '../ui';
+import { Cover, Empty, FC, Icon, Tags, TYPE, dist, money, toast, walk } from '../ui';
 
 interface Filters { pets: boolean; garage: boolean; internet: '' | 'any' | 'own' | 'shared'; water: '' | 'shared' | 'own' | 'included'; transport: boolean; furnished: boolean; bathroom: boolean; type: string; maxPrice: string; gender: string; radius: number }
 const F0: Filters = { pets: false, garage: false, internet: '', water: '', transport: false, furnished: false, bathroom: false, type: '', maxPrice: '', gender: '', radius: 3000 };
 const load = <T,>(k: string, d: T): T => { try { const v = sessionStorage.getItem(k); return v ? { ...d, ...JSON.parse(v) } : d; } catch { return d; } };
 
 const SLIDES = [
-  { k: 'Para estudiantes', t: 'Tu cuarto cerca de la U', p: 'Mira en el mapa qué tan cerca estás de tu facultad, a pie o en micro.', bg: '#3D5A80', fg: '#fff', seed: 4, type: 'room' as const },
-  { k: 'Filtros a tu medida', t: '¿Tienes mascota o moto?', p: 'Filtra por garaje, mascotas, internet, agua compartida y transporte cercano.', bg: '#E4572E', fg: '#fff', seed: 1, type: 'studio' as const },
-  { k: 'Sin intermediarios', t: 'Habla directo con el dueño', p: 'Un toque y escribes por WhatsApp con un mensaje ya preparado.', bg: '#2A9D8F', fg: '#fff', seed: 2, type: 'apartment' as const },
-  { k: 'Propietarios', t: 'Publica gratis tu espacio', p: 'Sube fotos, marca la ubicación y llega a estudiantes de tu zona.', bg: '#FFC857', fg: '#1F2A44', seed: 3, type: 'shared_room' as const, cta: true },
+  { k: 'Para estudiantes', t: 'Tu cuarto cerca de la U', p: 'Mira en el mapa qué tan cerca estás de tu facultad, a pie o en micro.', bg: '#3D5A80', icon: 'pin' },
+  { k: 'Filtros a tu medida', t: '¿Tienes mascota o moto?', p: 'Filtra por garaje, mascotas, internet, agua compartida y transporte cercano.', bg: '#C2431D', icon: 'paw' },
+  { k: 'Sin intermediarios', t: 'Habla directo con el dueño', p: 'Un toque y escribes por WhatsApp con un mensaje ya preparado.', bg: '#167A43', icon: 'check' },
+  { k: 'Propietarios', t: 'Publica gratis tu espacio', p: 'Sube fotos, marca la ubicación y llega a estudiantes de tu zona.', bg: '#B7791F', icon: 'home', cta: true },
 ];
 
 function Carousel() {
@@ -25,10 +25,10 @@ function Carousel() {
     <section className="carousel" aria-label="Novedades">
       <div className="track" ref={ref} onScroll={e => setI(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}>
         {SLIDES.map((s, k) => (
-          <div className="slide" key={k} style={{ ['--sb' as any]: s.bg, ['--sf' as any]: s.fg }}>
+          <div className="slide" key={k} style={{ ['--sb' as any]: s.bg }}>
             <div className="st"><small>{s.k}</small><h3>{s.t}</h3><p>{s.p}</p>
               {s.cta && <Link className="btn" to="/ingresar?modo=registro&rol=owner">Publicar ahora</Link>}</div>
-            <div className="si"><Scene seed={s.seed} type={s.type} /><span className="reflabel">Imagen referencial</span></div>
+            <div className="si"><div className="sicon"><Icon n={s.icon} s={64} w={1.4} /></div></div>
           </div>
         ))}
       </div>
@@ -120,7 +120,7 @@ export default function Home() {
     <>
       <section className="hero">
         <div className="txt">
-          <span className="kicker" style={{ color: 'var(--sun)' }}>Alquileres para estudiantes</span>
+          <span className="kicker" style={{ color: '#C9D6E8' }}>Alquileres para estudiantes</span>
           <h1>Encuentra tu <span className="u">cueva</span> cerca de la U</h1>
           <p>Cuartos, monoambientes y departamentos con mapa, filtros pensados para estudiantes y contacto directo por WhatsApp.</p>
           <div className="uni">
@@ -133,7 +133,6 @@ export default function Home() {
           </div>
           <div className="perks"><span><Icon n="check" s={14} />Publicaciones revisadas</span><span><Icon n="pin" s={14} />Distancia a tu facultad</span><span><Icon n="check" s={14} />Sin comisiones</span></div>
         </div>
-        <div className="art"><HeroTurtle /></div>
       </section>
 
       <Carousel />

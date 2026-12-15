@@ -18,13 +18,21 @@ cd ../frontend && npm install && npm run dev   # http://localhost:5173 (proxy a 
 ```
 Crear superadmin: `cd backend && npm run build && node dist/create-admin.js correo@dominio "Nombre"` (genera y muestra una contraseña fuerte).
 
-## Producción (Spaceship / cPanel)
-1. `cd frontend && npm run build` y `cd backend && npm run build` (esbuild genera `dist/server.js` sin dependencias externas).
-2. Subir a `~/micueva-app/`: `dist/server.js`, `dist/create-admin.js`, `package.json`, carpeta `web/` (= `frontend/dist`) y `uploads/`.
-3. cPanel › Setup Node.js App: Node 22, raíz `micueva-app`, dominio `micueva.chakuy.online`, archivo de inicio `dist/server.js`.
-4. Variables de entorno: `NODE_ENV=production`, `DB_HOST=localhost`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `JWT_SECRET` (largo y aleatorio),
+## Publicar cambios (un solo comando en cada lado)
+1. En tu PC, con los cambios ya en commit: `bash scripts/release.sh`
+   Compila frontend y backend y sube el paquete listo a la rama `release` de GitHub.
+2. En la Terminal de cPanel: `~/micueva-deploy.sh`
+   Descarga la rama `release`, guarda la versión anterior, copia los archivos (conserva `.env` y `uploads/`), corre migraciones y reinicia la app.
+   Si algo sale mal: `~/micueva-deploy.sh rollback`.
+
+Instalar el script en el hosting (una sola vez):
+`curl -fsSL https://raw.githubusercontent.com/tasajos/mi-cueva/main/scripts/deploy-server.sh -o ~/micueva-deploy.sh && chmod +x ~/micueva-deploy.sh`
+
+## Producción (Spaceship / cPanel), instalación inicial
+1. cPanel › Setup Node.js App: Node 22, raíz `micueva-app`, dominio `micueva.chakuy.online`, archivo de inicio `dist/server.js`.
+2. Crear `~/micueva-app/.env` (chmod 600) con: `NODE_ENV=production`, `DB_HOST=localhost`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `JWT_SECRET` (largo y aleatorio),
    `WEB_DIR=/home/<usuario>/micueva-app/web`, `UPLOADS_DIR=/home/<usuario>/micueva-app/uploads`, `UPLOADS_URL=/uploads`,
    `COOKIE_SECURE=true`, `TEAM_WHATSAPP` (número del equipo Chakuy con código de país; vacío = WhatsApp deja elegir el contacto).
-5. Importar `database/schema.sql` y `database/seeds.sql` (phpMyAdmin o `mysql`).
+3. Correr `~/micueva-deploy.sh` (crea las tablas y catálogos). Superadmin: `node dist/server.js create-admin correo "Nombre"` dentro de `~/micueva-app`.
 
 Para quitar los anuncios de ejemplo: `DELETE FROM properties WHERE title LIKE '[Demo]%';`

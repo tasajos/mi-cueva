@@ -63,7 +63,7 @@ export default function Ficha() {
       <div className="ficha">
         <div className="main">
           <span className="kicker"><Icon n="home" s={16} />{TYPE[p.type]} · {p.city}</span>
-          <h1 style={{ fontSize: 'clamp(28px,3.4vw,44px)' }}>{p.title}</h1>
+          <h1 style={{ fontSize: 'clamp(24px,2.8vw,34px)' }}>{p.title}</h1>
           <div className="meta"><span><Icon n="pin" s={15} />{p.address} (ubicación aproximada)</span><span><Icon n="eye" s={15} />{p.views} vistas</span></div>
           <div className="facts">
             <div className="fact" style={FC.water}><span>Distancia</span><b>{p.distance_m != null ? dist(p.distance_m) : '—'}</b><span>{walk(p.distance_m)}</span></div>
@@ -71,7 +71,7 @@ export default function Ficha() {
             <div className="fact" style={FC.internet}><span>Contrato mínimo</span><b>{p.min_months} {p.min_months === 1 ? 'mes' : 'meses'}</b></div>
           </div>
           {p.description && <p style={{ margin: 0, whiteSpace: 'pre-line' }}>{p.description}</p>}
-          <h2 style={{ fontSize: 26 }}>Lo que necesitas saber</h2>
+          <h2 style={{ fontSize: 19 }}>Lo que necesitas saber</h2>
           <div className="feat">
             <div className={`fbox${p.garage === 'none' ? ' off' : ''}`} style={FC.garage}><span className="dot"><Icon n="car" /></span><div><b>{GARAGE[p.garage]}</b></div></div>
             <div className={`fbox${b(p.pets_allowed) ? '' : ' off'}`} style={FC.pets}><span className="dot"><Icon n="paw" /></span><div><b>{b(p.pets_allowed) ? 'Acepta mascotas' : 'Sin mascotas'}</b></div></div>
@@ -81,14 +81,14 @@ export default function Ficha() {
             <div className={`fbox${b(p.private_bathroom) ? '' : ' off'}`} style={FC.bathroom}><span className="dot"><Icon n="bath" /></span><div><b>{b(p.private_bathroom) ? 'Baño privado' : 'Baño compartido'}</b></div></div>
           </div>
           {p.transport?.length > 0 && <>
-            <h2 style={{ fontSize: 26 }}>Transporte cercano</h2>
+            <h2 style={{ fontSize: 19 }}>Transporte cercano</h2>
             <div className="feat">{p.transport.map((t, i) => <div key={i} className="fbox" style={FC.transport}><span className="dot"><Icon n="bus" /></span><div><b>{t.name}</b><span className="muted">{TRANSPORT[t.kind]}{t.distance_m != null ? ` · a ${dist(t.distance_m)}` : ''}</span></div></div>)}</div>
           </>}
           {p.amenities?.length > 0 && <>
-            <h2 style={{ fontSize: 26 }}>Comodidades</h2>
+            <h2 style={{ fontSize: 19 }}>Comodidades</h2>
             <div className="tags">{p.amenities.map(a => <span key={a.id} className="tag" style={FC.furnished}><Icon n={a.icon || 'check'} s={15} />{a.name}</span>)}</div>
           </>}
-          <h2 style={{ fontSize: 26 }}>Condiciones</h2>
+          <h2 style={{ fontSize: 19 }}>Condiciones</h2>
           <div className="cond">
             <div><span>Alquiler mensual</span><b>{money(p.price_month)}</b></div>
             <div><span>Garantía</span><b>{p.deposit ? money(p.deposit) : 'No pide'}</b></div>
@@ -96,7 +96,7 @@ export default function Ficha() {
             <div><span>Para</span><b>{GENDER[p.gender_policy]}</b></div>
           </div>
           {p.rules && <div className="box"><b>Reglas de la casa</b><p style={{ margin: '8px 0 0', whiteSpace: 'pre-line' }}>{p.rules}</p></div>}
-          <h2 style={{ fontSize: 26 }}>Ubicación aproximada</h2>
+          <h2 style={{ fontSize: 19 }}>Ubicación aproximada</h2>
           <div className="pinmap">
             <MapContainer center={[p.public_lat, p.public_lng]} zoom={15} scrollWheelZoom={false} style={{ height: '100%' }}>
               <BaseLayers />

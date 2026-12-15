@@ -77,7 +77,11 @@ export function Scene({ seed = 0, type = 'room' as PType }: { seed?: number; typ
 
 export function Cover({ p, i = 0 }: { p: Pick<Property, 'photos' | 'id' | 'type' | 'title'>; i?: number }) {
   const ph = p.photos?.[i];
-  return ph ? <img src={ph.url} alt={p.title} loading="lazy" /> : <Scene seed={p.id + i} type={p.type} />;
+  return ph ? <img src={ph.url} alt={p.title} loading="lazy" /> : <NoPhoto />;
+}
+
+export function NoPhoto() {
+  return <div className="nophoto"><Icon n="camera" s={28} w={1.6} /><span>Sin fotos todavía</span></div>;
 }
 
 /* ---------- Tortuga de la portada ---------- */
