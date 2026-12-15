@@ -83,6 +83,12 @@ function Usuarios() {
   };
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [qs, role]); // eslint-disable-line
   const patch = async (id: number, body: any) => { try { await api(`/admin/users/${id}`, { method: 'PATCH', body }); load(); } catch (e: any) { toast(e.message); } };
+  const [resetInfo, setResetInfo] = useState<{ email: string; password: string } | null>(null);
+  const reset = async (u: any) => {
+    if (!confirm(`¿Generar una contraseña nueva para ${u.full_name}? La actual dejará de funcionar.`)) return;
+    try { const r = await api<{ password: string }>(`/admin/users/${u.id}/reset-password`, { method: 'POST' }); setResetInfo({ email: u.email, password: r.password }); }
+    catch (e: any) { toast(e.message); }
+  };
   const count = (r: string) => r === 'all' ? all.length : all.filter(u => u.role === r).length;
   return <>
     <div className="ubar">
@@ -92,6 +98,10 @@ function Usuarios() {
       <button className="btn" type="button" onClick={() => setNuevo(v => !v)}><Icon n={nuevo ? 'x' : 'plus'} s={18} />{nuevo ? 'Cerrar' : 'Crear usuario'}</button>
     </div>
     {nuevo && <NuevoUsuario onDone={load} />}
+    {resetInfo && <div className="alert ok"><b>Contraseña nueva generada.</b> Entrégala a la persona (no se vuelve a mostrar):<br />
+      Correo: <code>{resetInfo.email}</code> · Contraseña: <code>{resetInfo.password}</code>
+      <button type="button" className="btn sm ghost" style={{ marginLeft: 8 }} onClick={() => { navigator.clipboard?.writeText(`${resetInfo.email} / ${resetInfo.password}`); toast('Copiado'); }}>Copiar</button>
+      <button type="button" className="btn sm ghost" style={{ marginLeft: 8 }} onClick={() => setResetInfo(null)}>Cerrar</button></div>}
     <input className="in" style={{ maxWidth: 420 }} placeholder="Buscar por nombre, correo o WhatsApp" value={qs} onChange={e => setQs(e.target.value)} />
     {rows.length === 0 ? <Empty icon="users">No hay usuarios con ese filtro.</Empty> :
     <div className="tscroll"><table className="t"><thead><tr><th>Usuario</th><th>WhatsApp</th><th>Rol</th><th>Actividad</th><th>Alta</th><th>Estado</th><th></th></tr></thead><tbody>
@@ -102,7 +112,9 @@ function Usuarios() {
         <td className="note">{u.role === 'student' ? `${u.inquiries} consultas` : `${u.properties} inmuebles`}</td>
         <td className="note">{new Date(u.created_at).toLocaleDateString('es-BO')}</td>
         <td><span className={`status ${u.status === 'active' ? 's-published' : 's-rejected'}`}>{u.status === 'active' ? 'Activo' : 'Suspendido'}</span></td>
-        <td>{u.id !== user!.id && <button className="btn sm ghost" type="button" onClick={() => patch(u.id, { status: u.status === 'active' ? 'suspended' : 'active' })}>{u.status === 'active' ? 'Suspender' : 'Reactivar'}</button>}</td>
+        <td>{u.id !== user!.id && <div style={{ display: 'flex', gap: 6 }}>
+          <button className="btn sm ghost" type="button" onClick={() => patch(u.id, { status: u.status === 'active' ? 'suspended' : 'active' })}>{u.status === 'active' ? 'Suspender' : 'Reactivar'}</button>
+          <button className="btn sm ghost" type="button" onClick={() => reset(u)}>Nueva contraseña</button></div>}</td>
       </tr>)}
     </tbody></table></div>}
   </>;

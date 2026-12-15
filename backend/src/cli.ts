@@ -28,6 +28,11 @@ export async function runCli(args: string[]): Promise<boolean> {
     console.log(`Drive OK: subida, lectura (${f.data.length} bytes) y papelera funcionan.`);
     return true;
   }
+  if (cmd === 'admin-info') {
+    const rows = await q("SELECT id, email, LEFT(password_hash, 7) AS h, status FROM users WHERE role='admin'");
+    rows.forEach((r: any) => console.log(r.id, r.email, r.status, r.h === '$2b$10$' || r.h === '$2a$10$' ? 'cambiada desde el perfil' : 'la asignada al crearla'));
+    return true;
+  }
   if (cmd === 'migrate') {
     const dir = [path.join(__dirname, '..', 'database'), path.join(process.cwd(), 'database')].find(d => fs.existsSync(d));
     if (!dir) throw new Error('No encuentro la carpeta database/');

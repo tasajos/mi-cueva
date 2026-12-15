@@ -3,7 +3,7 @@ import { api, type University } from '../api';
 import { useAuth } from '../auth';
 import { toast } from '../ui';
 
-const ROLE: Record<string, string> = { student: 'Estudiante', owner: 'Propietario', admin: 'Superadministrador' };
+const ROLE: Record<string, string> = { student: 'Estudiante', owner: 'Propietario', specialist: 'Especialista', admin: 'Superadministrador' };
 
 export default function Perfil() {
   const { user, refresh } = useAuth();
@@ -11,6 +11,9 @@ export default function Perfil() {
   const [f, setF] = useState({ full_name: user!.full_name, whatsapp: user!.whatsapp || '', university_id: String(user!.university_id || '') });
   const [pw, setPw] = useState({ current: '', password: '', again: '' });
   const [err, setErr] = useState('');
+  const [ok, setOk] = useState(false);
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
   useEffect(() => { api<University[]>('/universities').then(setUnis).catch(() => {}); }, []);
 
   const save = async (e: FormEvent) => {
@@ -19,10 +22,12 @@ export default function Perfil() {
     catch (e: any) { toast(e.message); }
   };
   const change = async (e: FormEvent) => {
-    e.preventDefault(); setErr('');
+    e.preventDefault(); setErr(''); setOk(false);
     if (pw.password !== pw.again) return setErr('Las contraseñas nuevas no coinciden.');
-    try { await api('/me/password', { method: 'PUT', body: { current: pw.current, password: pw.password } }); setPw({ current: '', password: '', again: '' }); toast('Contraseña actualizada'); }
-    catch (e: any) { setErr(e.message); }
+    if (pw.password === pw.current) return setErr('La nueva contraseña debe ser distinta de la actual.');
+    setBusy(true);
+    try { await api('/me/password', { method: 'PUT', body: { current: pw.current, password: pw.password } }); setPw({ current: '', password: '', again: '' }); setOk(true); toast('Contraseña actualizada'); }
+    catch (e: any) { setErr(e.message); toast(e.message); } finally { setBusy(false); }
   };
   return (
     <div className="page">
@@ -36,11 +41,13 @@ export default function Perfil() {
       </form>
       <h2>Cambiar contraseña</h2>
       <form className="form narrow box" onSubmit={change}>
-        <label className="f">Contraseña actual<input className="in" type="password" autoComplete="current-password" value={pw.current} onChange={e => setPw({ ...pw, current: e.target.value })} required /></label>
-        <label className="f">Nueva contraseña<small>Mínimo 8 caracteres.</small><input className="in" type="password" autoComplete="new-password" minLength={8} value={pw.password} onChange={e => setPw({ ...pw, password: e.target.value })} required /></label>
-        <label className="f">Repite la nueva<input className="in" type="password" autoComplete="new-password" minLength={8} value={pw.again} onChange={e => setPw({ ...pw, again: e.target.value })} required /></label>
-        {err && <div className="err">{err}</div>}
-        <button className="btn terra">Cambiar contraseña</button>
+        <label className="f">Contraseña actual<input className="in" type={show ? 'text' : 'password'} autoComplete="current-password" value={pw.current} onChange={e => { setOk(false); setPw({ ...pw, current: e.target.value }); }} required /></label>
+        <label className="f">Nueva contraseña<small>Mínimo 8 caracteres.</small><input className="in" type={show ? 'text' : 'password'} autoComplete="new-password" minLength={8} value={pw.password} onChange={e => setPw({ ...pw, password: e.target.value })} required /></label>
+        <label className="f">Repite la nueva<input className="in" type={show ? 'text' : 'password'} autoComplete="new-password" minLength={8} value={pw.again} onChange={e => setPw({ ...pw, again: e.target.value })} required /></label>
+        <label className="chk"><input type="checkbox" checked={show} onChange={e => setShow(e.target.checked)} /> Mostrar contraseñas</label>
+        {err && <div className="alert bad">{err}</div>}
+        {ok && <div className="alert ok"><b>Listo.</b> Tu contraseña se cambió. La próxima vez ingresa con la nueva.</div>}
+        <button className="btn terra" disabled={busy}>{busy ? 'Guardando…' : 'Cambiar contraseña'}</button>
       </form>
     </div>
   );

@@ -75,6 +75,16 @@ adminRouter.patch('/admin/users/:id', ah(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// Restablecer la contraseña de otra cuenta: se genera una nueva y se muestra una sola vez
+adminRouter.post('/admin/users/:id/reset-password', ah(async (req, res) => {
+  const id = Number(req.params.id);
+  if (id === req.user!.id) throw new HttpError(400, 'Para tu propia cuenta usa "Mi perfil y contraseña".');
+  const password = crypto.randomBytes(9).toString('base64url');
+  const r = await exec('UPDATE users SET password_hash=? WHERE id=?', [await bcrypt.hash(password, 12), id]);
+  if (!r.affectedRows) throw new HttpError(404, 'Usuario no encontrado.');
+  res.json({ password });
+}));
+
 // Catálogos
 const amenity = z.object({ name: z.string().trim().min(2).max(80), icon: z.string().trim().max(40).optional().nullable() });
 adminRouter.post('/admin/amenities', ah(async (req, res) => {

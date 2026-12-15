@@ -366,3 +366,5 @@ select.rolesel{height:34px;border-radius:999px;border:1px solid var(--t);backgro
 .adminhero::after{right:-40px;top:-90px;width:200px;height:200px;background:rgba(255,255,255,.07)}
 body:has(.selbar) #toast{bottom:96px}
 @media (max-width:760px){body:has(.selbar) #toast{bottom:150px}}
+.alert.bad{background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;padding:12px 14px;border-radius:10px;font-size:14px;font-weight:500}
+form label.chk{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);cursor:pointer}
