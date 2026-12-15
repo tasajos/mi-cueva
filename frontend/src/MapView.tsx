@@ -5,16 +5,33 @@ import { LayersControl, MapContainer, Marker, TileLayer, useMap, useMapEvents, C
 import type { Property, University } from './api';
 import { money } from './ui';
 
-export const STREETS = { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '&copy; OpenStreetMap' };
+// Calles: CARTO Voyager (datos de OpenStreetMap servidos por CDN, mucho más rápido que los servidores de OSM)
+export const STREETS = { url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' };
 export const SATELLITE = { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', attribution: 'Imágenes &copy; Esri' };
 
+const TILE_OPTS = { maxZoom: 19, keepBuffer: 4, updateWhenZooming: false, crossOrigin: true } as const;
+
+/** Leaflet calcula su tamaño al crearse; si el contenedor cambia (layout, fuentes, sticky) quedan mosaicos sin cargar. */
+function AutoResize() {
+  const map = useMap();
+  useEffect(() => {
+    const el = map.getContainer();
+    const fix = () => map.invalidateSize({ pan: false });
+    const ro = new ResizeObserver(fix); ro.observe(el);
+    const t = [setTimeout(fix, 0), setTimeout(fix, 300), setTimeout(fix, 1000)];
+    return () => { ro.disconnect(); t.forEach(clearTimeout); };
+  }, [map]);
+  return null;
+}
+
 export function BaseLayers() {
-  return (
+  return (<>
     <LayersControl position="topright">
-      <LayersControl.BaseLayer checked name="Calles"><TileLayer {...STREETS} maxZoom={19} /></LayersControl.BaseLayer>
-      <LayersControl.BaseLayer name="Satélite"><TileLayer {...SATELLITE} maxZoom={19} /></LayersControl.BaseLayer>
+      <LayersControl.BaseLayer checked name="Calles"><TileLayer {...STREETS} {...TILE_OPTS} /></LayersControl.BaseLayer>
+      <LayersControl.BaseLayer name="Satélite"><TileLayer {...SATELLITE} {...TILE_OPTS} /></LayersControl.BaseLayer>
     </LayersControl>
-  );
+    <AutoResize />
+  </>);
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -22,7 +39,7 @@ export const pinIcon = (html: string, cls = '') => L.divIcon({ className: 'mc-ic
 
 function Recenter({ center, zoom }: { center: [number, number]; zoom: number }) {
   const map = useMap();
-  useEffect(() => { map.setView(center, zoom, { animate: true }); }, [center[0], center[1]]); // eslint-disable-line
+  useEffect(() => { const c = map.getCenter(); if (Math.abs(c.lat - center[0]) > 1e-6 || Math.abs(c.lng - center[1]) > 1e-6) map.setView(center, zoom, { animate: false }); }, [center[0], center[1]]); // eslint-disable-line
   return null;
 }
 
@@ -32,7 +49,7 @@ export function SearchMap({ center, radius, items, uni, hot, onHover, onPick }: 
 }) {
   const icons = useMemo(() => new Map(items.map(p => [p.id, { n: pinIcon(esc(money(p.price_month))), h: pinIcon(esc(money(p.price_month)), 'hot') }])), [items]);
   return (
-    <MapContainer center={center} zoom={14} scrollWheelZoom style={{ height: '100%' }}>
+    <MapContainer center={center} zoom={14} scrollWheelZoom preferCanvas style={{ height: '100%' }}>
       <BaseLayers />
       <Recenter center={center} zoom={14} />
       <Circle center={center} radius={radius} pathOptions={{ color: '#E4572E', weight: 2, fillOpacity: .05, dashArray: '6 6' }} />
