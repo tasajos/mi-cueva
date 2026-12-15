@@ -1,5 +1,6 @@
 // Tareas de mantenimiento sin exponer contraseñas en la línea de comandos.
 //   node dist/server.js migrate [--demo]          crea tablas + catálogos (+ anuncios de ejemplo)
+//   node dist/server.js drive-test                prueba subir/leer/borrar en la carpeta de Drive
 //   node dist/server.js create-admin correo "Nombre"   genera contraseña fuerte y la muestra una vez
 //   node dist/server.js set-admin-hash correo "Nombre" '<hash bcrypt>'
 import crypto from 'node:crypto';
@@ -18,6 +19,15 @@ async function upsertAdmin(email: string, name: string, hash: string) {
 
 export async function runCli(args: string[]): Promise<boolean> {
   const [cmd, ...rest] = args;
+  if (cmd === 'drive-test') {
+    const { driveActivo, subirADrive, bajarDeDrive, borrarDeDrive } = await import('./drive');
+    if (!driveActivo()) throw new Error('Drive no configurado (GOOGLE_SERVICE_ACCOUNT_KEY_FILE y GOOGLE_DRIVE_FOLDER_ID).');
+    const id = await subirADrive(Buffer.from('micueva drive ok'), 'prueba-micueva.txt', 'text/plain');
+    const f = await bajarDeDrive(id);
+    await borrarDeDrive(id);
+    console.log(`Drive OK: subida, lectura (${f.data.length} bytes) y papelera funcionan.`);
+    return;
+  }
   if (cmd === 'migrate') {
     const dir = [path.join(__dirname, '..', 'database'), path.join(process.cwd(), 'database')].find(d => fs.existsSync(d));
     if (!dir) throw new Error('No encuentro la carpeta database/');
