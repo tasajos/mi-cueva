@@ -2,12 +2,12 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type Property, type University } from '../api';
 import { PropCard, useFavorites } from './Home';
-import { Empty, FC, Icon, TYPE, money, toast } from '../ui';
+import { Empty, FC, Icon, TYPE, money, toast, toastError, confirmDialog } from '../ui';
 
 export function Favoritos() {
   const [items, setItems] = useState<Property[] | null>(null);
   const { favs, toggle } = useFavorites();
-  useEffect(() => { api<Property[]>('/student/favorites').then(setItems).catch(e => toast(e.message)); }, []);
+  useEffect(() => { api<Property[]>('/student/favorites').then(setItems).catch(e => toastError(e.message)); }, []);
   const shown = (items || []).filter(p => favs.size === 0 || favs.has(p.id));
   return (
     <div className="page">
@@ -25,15 +25,15 @@ export function Solicitudes() {
   const [list, setList] = useState<any[]>([]);
   const [unis, setUnis] = useState<University[]>([]);
   const [f, setF] = useState<Req | null>(null);
-  const load = () => api<any[]>('/student/requests').then(setList).catch(e => toast(e.message));
+  const load = () => api<any[]>('/student/requests').then(setList).catch(e => toastError(e.message));
   useEffect(() => { load(); api<University[]>('/universities').then(setUnis); }, []);
   const save = async (e: FormEvent) => {
     e.preventDefault(); if (!f) return;
     const body = { ...f, max_price: f.max_price || null, type: f.type || null, near_university_id: f.near_university_id || null, notes: f.notes || null };
     try { f.id ? await api(`/student/requests/${f.id}`, { method: 'PUT', body }) : await api('/student/requests', { body }); toast('Guardado. Los propietarios con lugares que coinciden podrán escribirte.'); setF(null); load(); }
-    catch (e: any) { toast(e.message); }
+    catch (e: any) { toastError(e.message); }
   };
-  const del = async (id: number) => { if (!confirm('¿Borrar esta solicitud?')) return; await api(`/student/requests/${id}`, { method: 'DELETE' }); load(); };
+  const del = async (id: number) => { if (!(await confirmDialog({ title: '¿Borrar esta solicitud?', message: 'Los propietarios ya no la verán.', ok: 'Borrar', danger: true }))) return; await api(`/student/requests/${id}`, { method: 'DELETE' }); load(); };
   const tg = (k: keyof Req, label: string, icon: string, st: any) => (
     <button type="button" style={st} aria-pressed={!!f![k]} onClick={() => setF({ ...f!, [k]: !f![k] })}><span className="dot"><Icon n={icon} /></span><span>{label}</span><span className="sw" /></button>
   );
@@ -80,7 +80,7 @@ const fecha = (d: string) => new Date(d).toLocaleString('es-BO', { day: 'numeric
 export function MisConsultas() {
   const [rows, setRows] = useState<any[] | null>(null);
   useEffect(() => {
-    api<any[]>('/student/inquiries').then(r => { setRows(r); api('/student/inquiries/seen', { method: 'POST' }).catch(() => {}); }).catch(e => toast(e.message));
+    api<any[]>('/student/inquiries').then(r => { setRows(r); api('/student/inquiries/seen', { method: 'POST' }).catch(() => {}); }).catch(e => toastError(e.message));
   }, []);
   return (
     <div className="page">

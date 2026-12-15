@@ -5,7 +5,7 @@ import { api, type Property } from '../api';
 import { useAuth } from '../auth';
 import { BaseLayers, pinIcon } from '../MapView';
 import { useFavorites } from './Home';
-import { Cover, FC, GARAGE, GENDER, INTERNET, Icon, STATUS, TRANSPORT, TYPE, WATER, WaIcon, b, dist, money, toast, walk } from '../ui';
+import { Cover, FC, GARAGE, GENDER, INTERNET, Icon, STATUS, TRANSPORT, TYPE, WATER, WaIcon, b, dist, money, toast, walk, toastError } from '../ui';
 import { SelectToggle } from '../inquiry';
 
 export default function Ficha() {
@@ -39,7 +39,7 @@ export default function Ficha() {
   const contact = async () => {
     const w = window.open('', '_blank');
     try { const r = await api<{ url: string }>(`/properties/${p.id}/contact`, { method: 'POST' }); if (w) w.location.href = r.url; else location.href = r.url; }
-    catch (e: any) { w?.close(); toast(e.message); }
+    catch (e: any) { w?.close(); toastError(e.message); }
   };
   const share = async () => {
     const url = location.href;

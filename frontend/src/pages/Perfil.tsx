@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, type University } from '../api';
 import { useAuth } from '../auth';
-import { Icon, WaIcon, toast } from '../ui';
+import { Icon, WaIcon, toast, toastError } from '../ui';
 
 const ROLE_ICON: Record<string, string> = { student: 'cap', owner: 'key', specialist: 'star', admin: 'shield' };
 const ROLE: Record<string, string> = { student: 'Estudiante', owner: 'Propietario', specialist: 'Especialista', admin: 'Superadministrador' };
@@ -22,7 +22,7 @@ export default function Perfil() {
   const save = async (e: FormEvent) => {
     e.preventDefault();
     try { await api('/me', { method: 'PUT', body: { ...f, university_id: f.university_id || null, whatsapp: f.whatsapp || null } }); await refresh(); toast('Perfil guardado'); }
-    catch (e: any) { toast(e.message); }
+    catch (e: any) { toastError(e.message); }
   };
   const change = async (e: FormEvent) => {
     e.preventDefault(); setErr(''); setOk(false);
@@ -30,7 +30,7 @@ export default function Perfil() {
     if (pw.password === pw.current) return setErr('La nueva contraseña debe ser distinta de la actual.');
     setBusy(true);
     try { await api('/me/password', { method: 'PUT', body: { current: pw.current, password: pw.password } }); setPw({ current: '', password: '', again: '' }); setOk(true); toast('Contraseña actualizada'); }
-    catch (e: any) { setErr(e.message); toast(e.message); } finally { setBusy(false); }
+    catch (e: any) { setErr(e.message); toastError(e.message); } finally { setBusy(false); }
   };
   const first = user!.full_name.trim().split(/\s+/);
   const initials = (first[0]?.[0] || '') + (first[1]?.[0] || '');

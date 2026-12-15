@@ -429,3 +429,18 @@ form label.chk{display:flex;align-items:center;gap:8px;font-size:14px;color:var(
 .acenter{text-align:center;margin-top:4px}
 @media (max-width:860px){.authwrap{grid-template-columns:1fr;margin:16px auto 32px;border-radius:16px}.authside{padding:24px}.aperks,.afoot,.authside > p{display:none}.authside h2{margin-top:8px;font-size:20px}.authcard{padding:24px 20px}}
 .opt{font-weight:400;color:var(--mute);font-size:13px}
+
+/* ---------- Ventanas modales de aviso ---------- */
+.mdback{position:fixed;inset:0;z-index:3000;background:rgba(17,24,39,.45);display:grid;place-items:center;padding:16px;animation:mdfade .15s ease}
+.mdl{--c:#15803D;--t:#DCFCE7;position:relative;overflow:hidden;background:#fff;border-radius:16px;width:min(420px,100%);padding:28px 26px 22px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center;box-shadow:0 24px 60px rgba(17,24,39,.3);animation:mdpop .18s cubic-bezier(.2,.9,.3,1.2)}
+.md-warn{--c:#B45309;--t:#FEF3C7}.md-error{--c:#DC2626;--t:#FEE2E2}
+.mdi{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--t);color:var(--c);margin-bottom:4px}
+.mdl h3{margin:0;font-size:19px}
+.mdl p{margin:0;color:var(--mute);line-height:1.5;font-size:15px;white-space:pre-line}
+.mdl textarea{width:100%;text-align:left}
+.mdacts{display:flex;gap:10px;justify-content:center;width:100%;margin-top:8px}.mdacts .btn{flex:1;max-width:200px}
+.btn.danger.solid{background:#DC2626;color:#fff;border-color:#DC2626}.btn.danger.solid:hover{background:#B91C1C}
+.mdbar{position:absolute;left:0;bottom:0;height:3px;background:var(--c);animation:mdbar 2.2s linear forwards}
+@keyframes mdbar{from{width:100%}to{width:0}}
+@keyframes mdfade{from{opacity:0}to{opacity:1}}
+@keyframes mdpop{from{transform:scale(.94);opacity:0}to{transform:none;opacity:1}}

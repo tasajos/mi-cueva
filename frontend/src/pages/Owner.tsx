@@ -5,16 +5,16 @@ import { MapContainer, Marker, useMapEvents } from 'react-leaflet';
 import { api, type Amenity, type Photo, type Property, type Transport, type University } from '../api';
 import { useAuth } from '../auth';
 import { BaseLayers } from '../MapView';
-import { Cover, Empty, FC, GARAGE, Icon, STATUS, TRANSPORT, TYPE, WaIcon, money, toast, b } from '../ui';
+import { Cover, Empty, FC, GARAGE, Icon, STATUS, TRANSPORT, TYPE, WaIcon, money, toast, b, toastError, confirmDialog } from '../ui';
 
 /* ================= Mis inmuebles ================= */
 export function MisInmuebles() {
   const { user } = useAuth();
   const [items, setItems] = useState<Property[] | null>(null);
-  const load = () => api<Property[]>('/owner/properties').then(setItems).catch(e => toast(e.message));
+  const load = () => api<Property[]>('/owner/properties').then(setItems).catch(e => toastError(e.message));
   useEffect(() => { load(); }, []);
-  const status = async (p: Property, s: string) => { try { await api(`/owner/properties/${p.id}/status`, { method: 'PATCH', body: { status: s } }); load(); } catch (e: any) { toast(e.message); } };
-  const del = async (p: Property) => { if (!confirm(`¿Eliminar "${p.title}"? No se puede deshacer.`)) return; await api(`/owner/properties/${p.id}`, { method: 'DELETE' }); toast('Eliminado'); load(); };
+  const status = async (p: Property, s: string) => { try { await api(`/owner/properties/${p.id}/status`, { method: 'PATCH', body: { status: s } }); load(); } catch (e: any) { toastError(e.message); } };
+  const del = async (p: Property) => { if (!(await confirmDialog({ title: '¿Eliminar este inmueble?', message: `"${p.title}" se borrará con sus fotos. No se puede deshacer.`, ok: 'Eliminar', danger: true }))) return; await api(`/owner/properties/${p.id}`, { method: 'DELETE' }); toast('Eliminado'); load(); };
   return (
     <div className="page">
       <div className="lhead"><h1>{user?.role === 'admin' ? 'Inmuebles (vista propietario)' : 'Mis inmuebles'}</h1>
@@ -138,7 +138,7 @@ export function Publicar() {
       const fd = new FormData();
       for (const file of Array.from(files)) { const bl = await compress(file); fd.append('photos', bl, file.name.replace(/\.\w+$/, '') + '.jpg'); }
       setPhotos(await api<Photo[]>(`/owner/properties/${pid}/photos`, { form: fd }));
-    } catch (e: any) { toast(e.message); } finally { setBusy(false); if (fileRef.current) fileRef.current.value = ''; }
+    } catch (e: any) { toastError(e.message); } finally { setBusy(false); if (fileRef.current) fileRef.current.value = ''; }
   };
   const delPhoto = async (ph: Photo) => { await api(`/owner/photos/${ph.id}`, { method: 'DELETE' }); setPhotos(photos.filter(x => x.id !== ph.id)); };
   const cover = async (ph: Photo) => { await api(`/owner/properties/${pid}/cover`, { method: 'PATCH', body: { photoId: ph.id } }); setPhotos([ph, ...photos.filter(x => x.id !== ph.id)]); toast('Foto de portada actualizada'); };
@@ -231,7 +231,7 @@ export function Publicar() {
 /* ================= Estudiantes que buscan algo como lo tuyo ================= */
 export function Coincidencias() {
   const [rows, setRows] = useState<any[] | null>(null);
-  useEffect(() => { api<any[]>('/owner/matching-requests').then(setRows).catch(e => toast(e.message)); }, []);
+  useEffect(() => { api<any[]>('/owner/matching-requests').then(setRows).catch(e => toastError(e.message)); }, []);
   return (
     <div className="page">
       <h1>Estudiantes interesados</h1>
@@ -260,11 +260,11 @@ const fechaC = (d: string) => new Date(d).toLocaleString('es-BO', { day: 'numeri
 export function Consultas() {
   const [rows, setRows] = useState<any[] | null>(null);
   const [draft, setDraft] = useState<Record<number, string>>({});
-  const load = () => api<any[]>('/owner/inquiries').then(setRows).catch(e => toast(e.message));
+  const load = () => api<any[]>('/owner/inquiries').then(setRows).catch(e => toastError(e.message));
   useEffect(() => { load(); }, []);
   const reply = async (id: number) => {
     try { await api(`/owner/inquiries/${id}/reply`, { body: { reply: draft[id] || '' } }); toast('Respuesta enviada'); setDraft(d => ({ ...d, [id]: '' })); load(); }
-    catch (e: any) { toast(e.message); }
+    catch (e: any) { toastError(e.message); }
   };
   const open = (rows || []).filter(r => !r.reply).length;
   return (

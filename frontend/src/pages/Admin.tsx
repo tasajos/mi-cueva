@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, type Amenity, type Property, type University } from '../api';
 import { useAuth } from '../auth';
 import { LocationPicker } from '../MapView';
-import { Cover, Empty, Icon, STATUS, TYPE, Tags, money, toast } from '../ui';
+import { Cover, Empty, Icon, STATUS, TYPE, Tags, money, toast, toastError, confirmDialog, promptDialog } from '../ui';
 
 export const ROLE: Record<string, string> = { student: 'Estudiante', owner: 'Propietario', specialist: 'Especialista', admin: 'Superadmin' };
 const ROLE_ICON: Record<string, string> = { student: 'cap', owner: 'key', specialist: 'star', admin: 'shield' };
@@ -11,14 +11,14 @@ const ROLE_ICON: Record<string, string> = { student: 'cap', owner: 'key', specia
 function Inmuebles() {
   const [st, setSt] = useState('pending');
   const [items, setItems] = useState<(Property & { clicks: number })[] | null>(null);
-  const load = () => api<any[]>(`/admin/properties?status=${st}`).then(setItems).catch(e => toast(e.message));
+  const load = () => api<any[]>(`/admin/properties?status=${st}`).then(setItems).catch(e => toastError(e.message));
   useEffect(() => { setItems(null); load(); }, [st]); // eslint-disable-line
   const act = async (p: Property, action: string) => {
     let reason: string | undefined;
-    if (action === 'reject') { reason = prompt('Motivo del rechazo (lo verá el propietario):') || ''; if (!reason.trim()) return; }
-    try { await api(`/admin/properties/${p.id}`, { method: 'PATCH', body: { action, reason } }); toast(action === 'approve' ? 'Publicado' : action === 'reject' ? 'Rechazado' : 'Pausado'); load(); } catch (e: any) { toast(e.message); }
+    if (action === 'reject') { reason = await promptDialog({ title: 'Rechazar inmueble', message: `Escribe el motivo. Lo verá el propietario de "${p.title}".`, ok: 'Rechazar', placeholder: 'Ej.: faltan fotos del baño' }) || ''; if (!reason.trim()) return; }
+    try { await api(`/admin/properties/${p.id}`, { method: 'PATCH', body: { action, reason } }); toast(action === 'approve' ? 'Publicado' : action === 'reject' ? 'Rechazado' : 'Pausado'); load(); } catch (e: any) { toastError(e.message); }
   };
-  const del = async (p: Property) => { if (!confirm(`¿Eliminar definitivamente "${p.title}"?`)) return; await api(`/admin/properties/${p.id}`, { method: 'DELETE' }); load(); };
+  const del = async (p: Property) => { if (!(await confirmDialog({ title: '¿Eliminar este inmueble?', message: `"${p.title}" se borrará definitivamente con sus fotos y consultas.`, ok: 'Eliminar', danger: true }))) return; await api(`/admin/properties/${p.id}`, { method: 'DELETE' }); load(); };
   return <>
     <div className="tabs">{['pending', 'published', 'paused', 'rejected', 'rented', 'all'].map(s => <button key={s} type="button" aria-pressed={st === s} onClick={() => setSt(s)}>{s === 'all' ? 'Todos' : STATUS[s]}</button>)}</div>
     {items && items.length === 0 && <Empty icon="check">No hay inmuebles en este estado.</Empty>}
@@ -52,7 +52,7 @@ function NuevoUsuario({ onDone }: { onDone: () => void }) {
     try {
       const r = await api<{ id: number; password: string | null }>('/admin/users', { body: f });
       toast('Usuario creado'); if (r.password) setMade({ email: f.email, password: r.password }); setF(empty); onDone();
-    } catch (err: any) { toast(err.message); }
+    } catch (err: any) { toastError(err.message); }
   };
   return <form className="box newuser" onSubmit={submit}>
     <h3><Icon n="plus" s={18} />Crear usuario</h3>
@@ -78,16 +78,16 @@ function Usuarios() {
   const [all, setAll] = useState<any[]>([]);
   const [nuevo, setNuevo] = useState(false);
   const load = () => {
-    api<any[]>(`/admin/users?q=${encodeURIComponent(qs)}&role=${role}`).then(setRows).catch(e => toast(e.message));
+    api<any[]>(`/admin/users?q=${encodeURIComponent(qs)}&role=${role}`).then(setRows).catch(e => toastError(e.message));
     api<any[]>('/admin/users').then(setAll).catch(() => {});
   };
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [qs, role]); // eslint-disable-line
-  const patch = async (id: number, body: any) => { try { await api(`/admin/users/${id}`, { method: 'PATCH', body }); load(); } catch (e: any) { toast(e.message); } };
+  const patch = async (id: number, body: any) => { try { await api(`/admin/users/${id}`, { method: 'PATCH', body }); load(); } catch (e: any) { toastError(e.message); } };
   const [resetInfo, setResetInfo] = useState<{ email: string; password: string } | null>(null);
   const reset = async (u: any) => {
-    if (!confirm(`¿Generar una contraseña nueva para ${u.full_name}? La actual dejará de funcionar.`)) return;
+    if (!(await confirmDialog({ title: 'Generar contraseña nueva', message: `${u.full_name} ya no podrá ingresar con su contraseña actual.`, ok: 'Generar' }))) return;
     try { const r = await api<{ password: string }>(`/admin/users/${u.id}/reset-password`, { method: 'POST' }); setResetInfo({ email: u.email, password: r.password }); }
-    catch (e: any) { toast(e.message); }
+    catch (e: any) { toastError(e.message); }
   };
   const count = (r: string) => r === 'all' ? all.length : all.filter(u => u.role === r).length;
   return <>
@@ -126,11 +126,11 @@ export function Universidades({ canDelete }: { canDelete: boolean }) {
   const [nu, setNu] = useState({ name: '', city: '', lat: '', lng: '' });
   const load = () => { api<University[]>('/universities').then(setUnis); };
   useEffect(load, []);
-  const run = async (fn: () => Promise<any>, ok: string) => { try { await fn(); toast(ok); load(); return true; } catch (e: any) { toast(e.message); return false; } };
+  const run = async (fn: () => Promise<any>, ok: string) => { try { await fn(); toast(ok); load(); return true; } catch (e: any) { toastError(e.message); return false; } };
   return <>
     <div className="tscroll"><table className="t"><thead><tr><th>Nombre</th><th>Ciudad</th><th>Ubicación</th>{canDelete && <th></th>}</tr></thead><tbody>
       {unis.map(u => <tr key={u.id}><td><b>{u.name}</b></td><td>{u.city}</td><td className="note">{Number(u.lat).toFixed(5)}, {Number(u.lng).toFixed(5)}</td>
-        {canDelete && <td><button className="btn sm danger" type="button" onClick={() => confirm(`¿Eliminar ${u.name}?`) && run(() => api(`/admin/universities/${u.id}`, { method: 'DELETE' }), 'Eliminada')}>Eliminar</button></td>}</tr>)}
+        {canDelete && <td><button className="btn sm danger" type="button" onClick={async () => { if (await confirmDialog({ title: '¿Eliminar universidad?', message: u.name, ok: 'Eliminar', danger: true })) run(() => api(`/admin/universities/${u.id}`, { method: 'DELETE' }), 'Universidad eliminada'); }}>Eliminar</button></td>}</tr>)}
     </tbody></table></div>
     <form className="grid2 box" onSubmit={async e => {
       e.preventDefault();
@@ -154,12 +154,12 @@ function Catalogos() {
   const [na, setNa] = useState('');
   const load = () => { api<Amenity[]>('/amenities').then(setAms); };
   useEffect(load, []);
-  const run = async (fn: () => Promise<any>, ok: string) => { try { await fn(); toast(ok); load(); } catch (e: any) { toast(e.message); } };
+  const run = async (fn: () => Promise<any>, ok: string) => { try { await fn(); toast(ok); load(); } catch (e: any) { toastError(e.message); } };
   return <>
     <h2>Universidades</h2>
     <Universidades canDelete />
     <h2>Comodidades</h2>
-    <div className="seg">{ams.map(a => <button key={a.id} type="button" title="Eliminar" onClick={() => confirm(`¿Eliminar "${a.name}"?`) && run(() => api(`/admin/amenities/${a.id}`, { method: 'DELETE' }), 'Eliminada')}>{a.name} ✕</button>)}</div>
+    <div className="seg">{ams.map(a => <button key={a.id} type="button" title="Eliminar" onClick={async () => { if (await confirmDialog({ title: '¿Eliminar comodidad?', message: a.name, ok: 'Eliminar', danger: true })) run(() => api(`/admin/amenities/${a.id}`, { method: 'DELETE' }), 'Comodidad eliminada'); }}>{a.name} ✕</button>)}</div>
     <form style={{ display: 'flex', gap: 8, maxWidth: 480 }} onSubmit={e => { e.preventDefault(); run(() => api('/admin/amenities', { body: { name: na } }), 'Agregada').then(() => setNa('')); }}>
       <input className="in" required minLength={2} placeholder="Nueva comodidad" value={na} onChange={e => setNa(e.target.value)} /><button className="btn">Agregar</button>
     </form>

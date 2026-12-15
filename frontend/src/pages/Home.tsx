@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, type Property, type University } from '../api';
 import { useAuth } from '../auth';
 import { SearchMap } from '../MapView';
-import { Cover, Empty, FC, Icon, Tags, TYPE, dist, money, toast, walk } from '../ui';
+import { Cover, Empty, FC, Icon, Tags, TYPE, dist, money, toast, walk, toastError } from '../ui';
 import { SelectToggle } from '../inquiry';
 
 interface Filters { pets: boolean; garage: boolean; internet: '' | 'any' | 'own' | 'shared'; water: '' | 'shared' | 'own' | 'included'; transport: boolean; furnished: boolean; bathroom: boolean; type: string; maxPrice: string; gender: string; radius: number }
@@ -75,7 +75,7 @@ export function useFavorites() {
       if (on) await api(`/student/favorites/${p.id}`, { method: 'DELETE' }); else await api('/student/favorites', { body: { property_id: p.id } });
       const n = new Set(favs); on ? n.delete(p.id) : n.add(p.id); setFavs(n);
       toast(on ? 'Quitado de favoritos' : 'Guardado en favoritos');
-    } catch (e: any) { toast(e.message); }
+    } catch (e: any) { toastError(e.message); }
   };
   return { favs, toggle };
 }
@@ -106,7 +106,7 @@ export default function Home() {
     if (f.internet) qs.set('internet', f.internet); if (f.water) qs.set('water', f.water);
     if (f.type) qs.set('type', f.type); if (f.maxPrice) qs.set('maxPrice', f.maxPrice); if (f.gender) qs.set('gender', f.gender);
     let alive = true;
-    api<Property[]>('/properties?' + qs).then(r => alive && setItems(r)).catch(e => { toast(e.message); setItems([]); });
+    api<Property[]>('/properties?' + qs).then(r => alive && setItems(r)).catch(e => { toastError(e.message); setItems([]); });
     return () => { alive = false; };
   }, [center?.[0], center?.[1], JSON.stringify(f)]); // eslint-disable-line
 

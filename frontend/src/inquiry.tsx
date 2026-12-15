@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, type Property } from './api';
 import { useAuth } from './auth';
-import { Icon, money, toast } from './ui';
+import { Icon, money, toast, toastError } from './ui';
 
 /* Lista de inmuebles elegidos para pedir información (máx. 5), guardada en el navegador */
 export const MAX_SEL = 5;
@@ -50,7 +50,7 @@ export function SelectBar() {
     try {
       await api('/student/inquiries', { body: { property_ids: sel.map(s => s.id), message: msg } });
       clear(); toast('Consulta enviada. Te avisaremos aquí cuando respondan.'); nav('/mis-consultas');
-    } catch (e: any) { toast(e.message); } finally { setBusy(false); }
+    } catch (e: any) { toastError(e.message); } finally { setBusy(false); }
   };
   return <>
     <div className="selbar" role="region" aria-label="Inmuebles elegidos para consultar">

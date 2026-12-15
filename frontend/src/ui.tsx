@@ -140,16 +140,66 @@ export const dist = (m?: number | null) => m == null ? '' : m < 1000 ? `${Math.r
 export const walk = (m?: number | null) => m == null ? '' : `${Math.max(1, Math.round(m / 80))} min a pie`;
 export const b = (x: any) => x === true || x === 1 || x === '1';
 
-/* ---------- Toast ---------- */
-let pushToast: (m: string) => void = () => {};
-export const toast = (m: string) => pushToast(m);
+/* ---------- Avisos y confirmaciones en ventanas modales ---------- */
+type Kind = 'ok' | 'error' | 'warn';
+type Dlg =
+  | { id: number; type: 'alert'; kind: Kind; title: string; message: string }
+  | { id: number; type: 'confirm'; title: string; message: string; ok: string; danger?: boolean; resolve: (v: boolean) => void }
+  | { id: number; type: 'prompt'; title: string; message: string; ok: string; placeholder?: string; resolve: (v: string | null) => void };
+let push: (d: Dlg) => void = () => {};
+let seq = 0;
+const WARN = /^(No |Máximo|Ingresa|Los favoritos|Marca|Tu navegador|Puedes consultar|Revisa|Escribe|Sube)/;
+
+/** Aviso modal. Los de éxito se cierran solos; los de error esperan a que se pulse "Entendido". */
+export const toast = (message: string, kind?: Kind) =>
+  push({ id: ++seq, type: 'alert', kind: kind || (WARN.test(message) ? 'warn' : 'ok'), title: '', message });
+export const toastError = (message: string) => toast(message, 'error');
+export const confirmDialog = (o: { title: string; message?: string; ok?: string; danger?: boolean }) =>
+  new Promise<boolean>(resolve => push({ id: ++seq, type: 'confirm', title: o.title, message: o.message || '', ok: o.ok || 'Confirmar', danger: o.danger, resolve }));
+export const promptDialog = (o: { title: string; message?: string; ok?: string; placeholder?: string }) =>
+  new Promise<string | null>(resolve => push({ id: ++seq, type: 'prompt', title: o.title, message: o.message || '', ok: o.ok || 'Aceptar', placeholder: o.placeholder, resolve }));
+
+const KIND: Record<Kind, { icon: string; title: string }> = {
+  ok: { icon: 'check', title: 'Listo' }, warn: { icon: 'bell', title: 'Atención' }, error: { icon: 'x', title: 'No se pudo completar' },
+};
+
 export function Toaster() {
-  const [msg, setMsg] = useState(''); const [show, setShow] = useState(false);
+  const [q, setQ] = useState<Dlg[]>([]);
+  const [val, setVal] = useState('');
+  useEffect(() => { push = d => setQ(x => d.type === 'alert' ? [...x.filter(y => y.type !== 'alert'), d] : [...x, d]); }, []);
+  const cur = q[0];
+  const close = () => setQ(x => x.slice(1));
   useEffect(() => {
-    let t: any;
-    pushToast = (m) => { setMsg(m); setShow(true); clearTimeout(t); t = setTimeout(() => setShow(false), 3200); };
-  }, []);
-  return <div id="toast" role="status" className={show ? 'show' : ''}>{msg}</div>;
+    setVal('');
+    if (cur?.type === 'alert' && cur.kind === 'ok') { const t = setTimeout(close, 2200); return () => clearTimeout(t); }
+  }, [cur?.id]); // eslint-disable-line
+  useEffect(() => {
+    if (!cur) return;
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') cancel(); };
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
+  }); // eslint-disable-line
+  if (!cur) return null;
+  const cancel = () => { if (cur.type === 'confirm') cur.resolve(false); if (cur.type === 'prompt') cur.resolve(null); close(); };
+  const accept = () => { if (cur.type === 'confirm') cur.resolve(true); if (cur.type === 'prompt') { if (!val.trim()) return; cur.resolve(val.trim()); } close(); };
+  const kind: Kind = cur.type === 'alert' ? cur.kind : cur.type === 'confirm' && cur.danger ? 'error' : 'warn';
+  const icon = cur.type === 'alert' ? KIND[cur.kind].icon : cur.type === 'prompt' ? 'chat' : cur.danger ? 'x' : 'bell';
+  return (
+    <div className="mdback" onClick={cur.type === 'alert' ? close : undefined}>
+      <div className={`mdl md-${kind}`} role={cur.type === 'alert' ? 'alertdialog' : 'dialog'} aria-modal="true" onClick={e => e.stopPropagation()} key={cur.id}>
+        <span className="mdi"><Icon n={icon} s={26} w={2.2} /></span>
+        <h3>{cur.title || (cur.type === 'alert' ? KIND[cur.kind].title : '')}</h3>
+        {cur.message && <p>{cur.message}</p>}
+        {cur.type === 'prompt' && <textarea className="in" rows={3} autoFocus placeholder={cur.placeholder} value={val} onChange={e => setVal(e.target.value)} />}
+        <div className="mdacts">
+          {cur.type === 'alert' ? <button className="btn" type="button" autoFocus onClick={close}>Entendido</button> : <>
+            <button className="btn ghost" type="button" onClick={cancel}>Cancelar</button>
+            <button className={`btn${cur.type === 'confirm' && cur.danger ? ' danger solid' : ''}`} type="button" autoFocus={cur.type === 'confirm'} disabled={cur.type === 'prompt' && !val.trim()} onClick={accept}>{cur.ok}</button>
+          </>}
+        </div>
+        {cur.type === 'alert' && cur.kind === 'ok' && <i className="mdbar" />}
+      </div>
+    </div>
+  );
 }
 
 export function Empty({ icon = 'search', children }: { icon?: string; children: ReactNode }) {
