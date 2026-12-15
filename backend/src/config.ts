@@ -29,4 +29,8 @@ export const config = {
   teamWhatsapp: (process.env.TEAM_WHATSAPP || '').replace(/\D/g, ''),
   corsOrigin: process.env.CORS_ORIGIN || '',
   cookieSecure: process.env.COOKIE_SECURE === 'true',
+  drive: {
+    keyFile: process.env.GOOGLE_SERVICE_ACCOUNT_KEY_FILE ? path.resolve(path.join(__dirname, '..'), process.env.GOOGLE_SERVICE_ACCOUNT_KEY_FILE) : '',
+    folderId: (process.env.GOOGLE_DRIVE_FOLDER_ID || '').replace(/^.*folders\//, '').replace(/[?#].*$/, ''),
+  },
 };

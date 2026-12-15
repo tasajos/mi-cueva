@@ -6,3 +6,4 @@ frontend/dist/
 backend/dist/
 deploy/
 *.log
+credenciales/

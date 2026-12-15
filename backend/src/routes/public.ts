@@ -4,12 +4,25 @@ import { q, exec } from '../db';
 import { ah, HttpError } from '../util';
 import { config } from '../config';
 import { DIST_SQL, enrich, publicProperty } from './common';
+import { driveActivo, fotoDrive } from '../drive';
 
 export const publicRouter = Router();
 
 publicRouter.get('/health', ah(async (_req, res) => {
   await q('SELECT 1');
   res.json({ ok: true });
+}));
+
+// Fotos guardadas en Google Drive: solo se sirven las que están registradas en la base
+publicRouter.get('/media/:id', ah(async (req, res) => {
+  const id = String(req.params.id);
+  if (!/^[\w-]{10,100}$/.test(id) || !driveActivo()) throw new HttpError(404, 'Foto no encontrada.');
+  const [ph] = await q('SELECT id FROM property_photos WHERE url=? LIMIT 1', [`/api/media/${id}`]);
+  if (!ph) throw new HttpError(404, 'Foto no encontrada.');
+  const f = await fotoDrive(id);
+  res.setHeader('Content-Type', f.type);
+  res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
+  res.end(f.data);
 }));
 
 publicRouter.get('/config', (_req, res) => {

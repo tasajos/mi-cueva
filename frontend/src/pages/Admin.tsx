@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type Amenity, type Property, type University } from '../api';
 import { useAuth } from '../auth';
+import { LocationPicker } from '../MapView';
 import { Cover, Empty, FC, STATUS, TYPE, Tags, money, toast } from '../ui';
 
 const ROLE: Record<string, string> = { student: 'Estudiante', owner: 'Propietario', admin: 'Superadmin' };
@@ -71,17 +72,23 @@ function Catalogos() {
   const run = async (fn: () => Promise<any>, ok: string) => { try { await fn(); toast(ok); load(); } catch (e: any) { toast(e.message); } };
   return <>
     <h2>Universidades</h2>
-    <p className="note" style={{ margin: 0 }}>Para obtener las coordenadas: en Google Maps haz clic derecho sobre la universidad y copia los dos números (latitud, longitud).</p>
     <div className="tscroll"><table className="t"><thead><tr><th>Nombre</th><th>Ciudad</th><th>Lat, Lng</th><th></th></tr></thead><tbody>
       {unis.map(u => <tr key={u.id}><td>{u.name}</td><td>{u.city}</td><td>{u.lat}, {u.lng}</td>
         <td><button className="btn sm danger" type="button" onClick={() => confirm(`¿Eliminar ${u.name}?`) && run(() => api(`/admin/universities/${u.id}`, { method: 'DELETE' }), 'Eliminada')}>Eliminar</button></td></tr>)}
     </tbody></table></div>
-    <form className="grid2 box" onSubmit={e => { e.preventDefault(); run(() => api('/admin/universities', { body: nu }), 'Universidad agregada').then(() => setNu({ name: '', city: '', lat: '', lng: '' })); }}>
+    <form className="grid2 box" onSubmit={e => {
+      e.preventDefault();
+      if (nu.lat === '' || nu.lng === '') { toast('Marca la universidad en el mapa.'); return; }
+      run(() => api('/admin/universities', { body: nu }), 'Universidad agregada').then(() => setNu({ name: '', city: '', lat: '', lng: '' }));
+    }}>
+      <h3 style={{ gridColumn: '1/-1', margin: 0 }}>Agregar universidad</h3>
       <label className="f">Nombre<input className="in" required value={nu.name} onChange={e => setNu({ ...nu, name: e.target.value })} /></label>
       <label className="f">Ciudad<input className="in" required value={nu.city} onChange={e => setNu({ ...nu, city: e.target.value })} /></label>
-      <label className="f">Latitud, longitud<input className="in" required placeholder="-17.3939, -66.1463" value={nu.lat && nu.lng ? `${nu.lat}, ${nu.lng}` : nu.lat}
-        onChange={e => { const [a, c] = e.target.value.split(',').map(s => s.trim()); setNu({ ...nu, lat: a || '', lng: c || '' }); }} /></label>
-      <button className="btn" style={{ alignSelf: 'end' }}>Agregar universidad</button>
+      <LocationPicker label={nu.name || 'Universidad'} center={unis[0] ? [Number(unis[0].lat), Number(unis[0].lng)] : [-17.3935, -66.157]}
+        pos={nu.lat !== '' && nu.lng !== '' ? [Number(nu.lat), Number(nu.lng)] : null}
+        setPos={([a, c]) => setNu(v => ({ ...v, lat: a.toFixed(6), lng: c.toFixed(6) }))}
+        hint="Busca la universidad por nombre o toca el mapa sobre su entrada principal. Puedes arrastrar el pin para ajustarlo." />
+      <button className="btn" style={{ gridColumn: '1/-1', justifySelf: 'start' }}>Agregar universidad</button>
     </form>
     <h2>Comodidades</h2>
     <div className="seg">{ams.map(a => <button key={a.id} type="button" title="Eliminar" onClick={() => confirm(`¿Eliminar "${a.name}"?`) && run(() => api(`/admin/amenities/${a.id}`, { method: 'DELETE' }), 'Eliminada')}>{a.name} ✕</button>)}</div>

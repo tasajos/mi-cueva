@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import multer from 'multer';
+import { driveActivo, subirADrive, borrarDeDrive } from '../drive';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -121,29 +122,38 @@ ownerRouter.delete('/owner/properties/:id', ah(async (req, res) => {
 }));
 
 // ----- Fotos -----
+// Se guardan en Google Drive (si está configurado) o en la carpeta uploads del servidor.
 fs.mkdirSync(config.uploadsDir, { recursive: true });
+const EXT: Record<string, string> = { 'image/png': '.png', 'image/webp': '.webp', 'image/jpeg': '.jpg' };
 const upload = multer({
-  storage: multer.diskStorage({
-    destination: (_req, _f, cb) => cb(null, config.uploadsDir),
-    filename: (_req, f, cb) => cb(null, `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${{ 'image/png': '.png', 'image/webp': '.webp' }[f.mimetype] || '.jpg'}`),
-  }),
+  storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024, files: 10 },
-  fileFilter: (_req, f, cb) => cb(null, ['image/jpeg', 'image/png', 'image/webp'].includes(f.mimetype)),
+  fileFilter: (_req, f, cb) => cb(null, f.mimetype in EXT),
 });
 
+async function guardarFoto(f: Express.Multer.File, propId: number): Promise<string> {
+  const name = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${EXT[f.mimetype]}`;
+  if (driveActivo()) return `/api/media/${await subirADrive(f.buffer, `inmueble-${propId}-${name}`, f.mimetype)}`;
+  await fs.promises.writeFile(path.join(config.uploadsDir, name), f.buffer);
+  return `${config.uploadsUrl}/${name}`;
+}
+
 function removeFile(url: string) {
-  const name = path.basename(url);
-  fs.promises.unlink(path.join(config.uploadsDir, name)).catch(() => {});
+  const m = /^\/api\/media\/([\w-]+)$/.exec(url);
+  if (m) { if (driveActivo()) borrarDeDrive(m[1]).catch(e => console.error('Drive: no se pudo borrar', m[1], e?.message)); return; }
+  fs.promises.unlink(path.join(config.uploadsDir, path.basename(url))).catch(() => {});
 }
 
 ownerRouter.post('/owner/properties/:id/photos', upload.array('photos', 10), ah(async (req, res) => {
   const files = (req.files as Express.Multer.File[]) || [];
-  let p;
-  try { p = await ownProperty(Number(req.params.id), req.user!); } catch (e) { files.forEach(f => fs.promises.unlink(f.path).catch(() => {})); throw e; }
+  const p = await ownProperty(Number(req.params.id), req.user!);
   const [{ n }] = await q('SELECT COUNT(*) AS n FROM property_photos WHERE property_id=?', [p.id]);
-  if (n + files.length > 10) { files.forEach(f => fs.promises.unlink(f.path).catch(() => {})); throw new HttpError(400, 'Máximo 10 fotos por inmueble.'); }
+  if (n + files.length > 10) throw new HttpError(400, 'Máximo 10 fotos por inmueble.');
   if (!files.length) throw new HttpError(400, 'Sube fotos en formato JPG, PNG o WEBP.');
-  await exec('INSERT INTO property_photos (property_id, url, sort_order) VALUES ?', [files.map((f, i) => [p.id, `${config.uploadsUrl}/${f.filename}`, n + i])]);
+  const urls: string[] = [];
+  try { for (const f of files) urls.push(await guardarFoto(f, p.id)); }
+  catch (e: any) { urls.forEach(removeFile); console.error('Error al guardar fotos:', e?.message); throw new HttpError(502, 'No se pudieron guardar las fotos. Intenta de nuevo.'); }
+  await exec('INSERT INTO property_photos (property_id, url, sort_order) VALUES ?', [urls.map((u, i) => [p.id, u, n + i])]);
   res.status(201).json(await q('SELECT id, url FROM property_photos WHERE property_id=? ORDER BY sort_order, id', [p.id]));
 }));
 

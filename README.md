@@ -33,6 +33,9 @@ Instalar el script en el hosting (una sola vez):
 2. Crear `~/micueva-app/.env` (chmod 600) con: `NODE_ENV=production`, `DB_HOST=localhost`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `JWT_SECRET` (largo y aleatorio),
    `WEB_DIR=/home/<usuario>/micueva-app/web`, `UPLOADS_DIR=/home/<usuario>/micueva-app/uploads`, `UPLOADS_URL=/uploads`,
    `COOKIE_SECURE=true`, `TEAM_WHATSAPP` (número del equipo Chakuy con código de país; vacío = WhatsApp deja elegir el contacto).
-3. Correr `~/micueva-deploy.sh` (crea las tablas y catálogos). Superadmin: `node dist/server.js create-admin correo "Nombre"` dentro de `~/micueva-app`.
+3. Fotos en Google Drive (opcional; sin esto se guardan en `uploads/`): en `.env` poner
+   `GOOGLE_SERVICE_ACCOUNT_KEY_FILE=credenciales/drive.json` (ruta relativa a `~/micueva-app`, chmod 600, no va a git) y
+   `GOOGLE_DRIVE_FOLDER_ID=<id de la carpeta micueva en la unidad compartida>`. La cuenta de servicio debe ser "Gestor de contenido" de la unidad.
+4. Correr `~/micueva-deploy.sh` (crea las tablas y catálogos). Superadmin: `node dist/server.js create-admin correo "Nombre"` dentro de `~/micueva-app`.
 
 Para quitar los anuncios de ejemplo: `DELETE FROM properties WHERE title LIKE '[Demo]%';`
