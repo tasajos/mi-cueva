@@ -5,6 +5,7 @@ import { ah, HttpError } from '../util';
 import { config } from '../config';
 import { DIST_SQL, enrich, publicProperty } from './common';
 import { driveActivo, fotoDrive } from '../drive';
+import { linesNear, lineShapes, plan, transitStats } from '../transit';
 
 export const publicRouter = Router();
 
@@ -64,7 +65,6 @@ publicRouter.get('/properties', ah(async (req, res) => {
   if (f.internet === 'any') where.push("p.internet<>'none'");
   else if (f.internet) { where.push('p.internet=?'); params.push(f.internet); }
   if (f.water) { where.push('p.water=?'); params.push(f.water); }
-  if (f.transport) where.push('EXISTS (SELECT 1 FROM property_transport t WHERE t.property_id=p.id)');
   if (f.furnished) where.push('p.furnished=1');
   if (f.bathroom) where.push('p.private_bathroom=1');
   if (f.gender) { where.push("p.gender_policy IN ('any',?)"); params.push(f.gender); }
@@ -73,7 +73,10 @@ publicRouter.get('/properties', ah(async (req, res) => {
   const rows = await q(
     `SELECT * FROM (SELECT p.*, ${DIST_SQL} AS distance_m FROM properties p WHERE ${where.join(' AND ')}) x
      WHERE x.distance_m <= ? ORDER BY x.distance_m LIMIT 100`, [...params, f.radius]);
-  res.json((await enrich(rows)).map(publicProperty));
+  // Transporte: líneas reales de trufi/micro a menos de 350 m (o lo que declaró el propietario)
+  let out = (await enrich(rows)).map((r: any) => ({ ...publicProperty(r), transit_lines: linesNear(Number(r.lat), Number(r.lng), 350).length }));
+  if (f.transport) out = out.filter((p: any) => p.transit_lines > 0 || (p.transport?.length ?? 0) > 0);
+  res.json(out);
 }));
 
 publicRouter.get('/properties/:id', ah(async (req, res) => {
@@ -91,7 +94,7 @@ publicRouter.get('/properties/:id', ah(async (req, res) => {
   let isFavorite = false;
   if (u?.role === 'student') isFavorite = (await q('SELECT 1 FROM favorites WHERE user_id=? AND property_id=?', [u.id, id])).length > 0;
   const [full] = await enrich([p]);
-  res.json({ ...publicProperty(full), isFavorite });
+  res.json({ ...publicProperty(full), isFavorite, transit_near: linesNear(Number(p.lat), Number(p.lng), 400).slice(0, 30) });
 }));
 
 publicRouter.post('/properties/:id/contact', ah(async (req, res) => {
@@ -102,3 +105,27 @@ publicRouter.post('/properties/:id/contact', ah(async (req, res) => {
   const msg = `Hola, vi tu inmueble "${p.title}" en Micueva (${p.address}, Bs ${Number(p.price_month)} al mes). ¿Sigue disponible?`;
   res.json({ url: `https://wa.me/${p.whatsapp}?text=${encodeURIComponent(msg)}` });
 }));
+
+// ---- Transporte público (trufis y micros) ----
+const pt = z.coerce.number().min(-90).max(90);
+const pg = z.coerce.number().min(-180).max(180);
+
+publicRouter.get('/transit/info', (_req, res) => { res.json(transitStats()); });
+
+publicRouter.get('/transit/near', (req, res) => {
+  const { lat, lng, r } = z.object({ lat: pt, lng: pg, r: z.coerce.number().min(50).max(1000).default(400) }).parse(req.query);
+  res.json(linesNear(lat, lng, r));
+});
+
+publicRouter.get('/transit/plan', (req, res) => {
+  const f = z.object({ olat: pt, olng: pg, dlat: pt, dlng: pg, walk: z.coerce.number().min(200).max(1000).default(600) }).parse(req.query);
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.json(plan([f.olat, f.olng], [f.dlat, f.dlng], f.walk));
+});
+
+publicRouter.get('/transit/lines/:id', (req, res) => {
+  const shapes = lineShapes(String(req.params.id));
+  if (!shapes.length) throw new HttpError(404, 'Línea no encontrada.');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.json(shapes);
+});

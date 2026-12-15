@@ -7,6 +7,7 @@ import { BaseLayers, pinIcon } from '../MapView';
 import { useFavorites } from './Home';
 import { Cover, FC, GARAGE, GENDER, INTERNET, Icon, STATUS, TRANSPORT, TYPE, WATER, WaIcon, b, dist, money, toast, walk, toastError } from '../ui';
 import { SelectToggle } from '../inquiry';
+import { LineasCerca } from './Transporte';
 
 export default function Ficha() {
   const { id } = useParams();
@@ -81,10 +82,9 @@ export default function Ficha() {
             <div className={`fbox${b(p.furnished) ? '' : ' off'}`} style={FC.furnished}><span className="dot"><Icon n="sofa" /></span><div><b>{b(p.furnished) ? 'Amoblado' : 'Sin amoblar'}</b></div></div>
             <div className={`fbox${b(p.private_bathroom) ? '' : ' off'}`} style={FC.bathroom}><span className="dot"><Icon n="bath" /></span><div><b>{b(p.private_bathroom) ? 'Baño privado' : 'Baño compartido'}</b></div></div>
           </div>
-          {p.transport?.length > 0 && <>
-            <h2 style={{ fontSize: 19 }}>Transporte cercano</h2>
-            <div className="feat">{p.transport.map((t, i) => <div key={i} className="fbox" style={FC.transport}><span className="dot"><Icon n="bus" /></span><div><b>{t.name}</b><span className="muted">{TRANSPORT[t.kind]}{t.distance_m != null ? ` · a ${dist(t.distance_m)}` : ''}</span></div></div>)}</div>
-          </>}
+          <h2 style={{ fontSize: 19 }}>Transporte cercano</h2>
+          {p.transit_near && <LineasCerca lines={p.transit_near} lat={p.public_lat} lng={p.public_lng} title={p.title} />}
+          {p.transport?.length > 0 && <div className="feat">{p.transport.map((t, i) => <div key={i} className="fbox" style={FC.transport}><span className="dot"><Icon n="bus" /></span><div><b>{t.name}</b><span className="muted">{TRANSPORT[t.kind]}{t.distance_m != null ? ` · a ${dist(t.distance_m)}` : ''}</span></div></div>)}</div>}
           {p.amenities?.length > 0 && <>
             <h2 style={{ fontSize: 19 }}>Comodidades</h2>
             <div className="tags">{p.amenities.map(a => <span key={a.id} className="tag" style={FC.furnished}><Icon n={a.icon || 'check'} s={15} />{a.name}</span>)}</div>

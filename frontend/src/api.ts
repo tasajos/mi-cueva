@@ -25,4 +25,5 @@ export interface Property {
   status: 'draft' | 'pending' | 'published' | 'paused' | 'rented' | 'rejected'; reject_reason?: string | null; views: number;
   created_at: string; updated_at: string; distance_m?: number | null; owner_name?: string; owner_email?: string;
   photos: Photo[]; amenities: Amenity[]; transport: Transport[]; isFavorite?: boolean;
+  transit_lines?: number; transit_near?: { id: string; ref: string; name: string; kind: string; distance_m: number }[];
 }

@@ -7,6 +7,7 @@ import owl from './assets/chakuy-owl.png';
 import chakuy from './assets/chakuy-logo.png';
 import Home from './pages/Home';
 import Ficha from './pages/Ficha';
+import Transporte from './pages/Transporte';
 import Login from './pages/Login';
 import { Favoritos, MisConsultas, Solicitudes } from './pages/Student';
 import Especialista from './pages/Especialista';
@@ -17,7 +18,7 @@ import Perfil from './pages/Perfil';
 
 type NavItem = { to: string; label: string; icon: string; badge?: boolean };
 function navFor(role?: string): NavItem[] {
-  const base: NavItem[] = [{ to: '/', label: 'Buscar', icon: 'search' }];
+  const base: NavItem[] = [{ to: '/', label: 'Buscar', icon: 'search' }, { to: '/transporte', label: 'Rutas', icon: 'bus' }];
   if (role === 'student') return [...base, { to: '/mis-consultas', label: 'Mis consultas', icon: 'chat', badge: true }, { to: '/favoritos', label: 'Favoritos', icon: 'heart' }, { to: '/mis-solicitudes', label: 'Lo que busco', icon: 'bell' }];
   if (role === 'owner') return [...base, { to: '/propietario', label: 'Mis inmuebles', icon: 'home' }, { to: '/propietario/consultas', label: 'Consultas', icon: 'chat', badge: true }, { to: '/propietario/publicar', label: 'Publicar', icon: 'plus' }, { to: '/propietario/interesados', label: 'Interesados', icon: 'bell' }];
   if (role === 'specialist') return [...base, { to: '/especialista', label: 'Panel', icon: 'star' }, { to: '/propietario', label: 'Inmuebles', icon: 'home' }, { to: '/propietario/consultas', label: 'Consultas', icon: 'chat', badge: true }, { to: '/propietario/publicar', label: 'Publicar', icon: 'plus' }];
@@ -112,6 +113,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/inmueble/:id" element={<Ficha />} />
+          <Route path="/transporte" element={<Transporte />} />
           <Route path="/ingresar" element={<Login />} />
           <Route path="/perfil" element={<RequireRole roles={['student', 'owner', 'specialist', 'admin']}><Perfil /></RequireRole>} />
           <Route path="/favoritos" element={<RequireRole roles={['student']}><Favoritos /></RequireRole>} />
