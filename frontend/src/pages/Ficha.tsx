@@ -6,6 +6,7 @@ import { useAuth } from '../auth';
 import { BaseLayers, pinIcon } from '../MapView';
 import { useFavorites } from './Home';
 import { Cover, FC, GARAGE, GENDER, INTERNET, Icon, STATUS, TRANSPORT, TYPE, WATER, WaIcon, b, dist, money, toast, walk } from '../ui';
+import { SelectToggle } from '../inquiry';
 
 export default function Ficha() {
   const { id } = useParams();
@@ -110,6 +111,7 @@ export default function Ficha() {
           <div className="big">{money(p.price_month)}<span className="muted" style={{ fontSize: 16, fontWeight: 600 }}> /mes</span></div>
           <div className="owner"><span className="av">{(p.owner_name || 'P')[0]}</span><div><b>{p.owner_name || 'Propietario'}</b><div className="note">Propietario · responde por WhatsApp</div></div></div>
           {published && <button className="btn wa" type="button" onClick={contact}><WaIcon />Escribir por WhatsApp</button>}
+          {published && <SelectToggle p={p} big />}
           <div style={{ display: 'flex', gap: 8 }}>
             {user?.role !== 'owner' && user?.role !== 'admin' && <button className="btn ghost" style={{ flex: 1 }} type="button" onClick={() => toggle(p)} aria-pressed={favs.has(p.id)}><Icon n="heart" />{favs.has(p.id) ? 'Guardado' : 'Guardar'}</button>}
             <button className="btn ghost" style={{ flex: 1 }} type="button" onClick={share}>Compartir</button>

@@ -15,7 +15,7 @@ export default function Login() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => { api<University[]>('/universities').then(setUnis).catch(() => {}); }, []);
-  const home = (u: User) => sp.get('volver') || (u.role === 'owner' ? '/propietario' : u.role === 'admin' ? '/admin' : '/');
+  const home = (u: User) => sp.get('volver') || (u.role === 'owner' ? '/propietario' : u.role === 'admin' ? '/admin' : u.role === 'specialist' ? '/especialista' : '/');
   useEffect(() => { if (user) nav(home(user), { replace: true }); }, [user]); // eslint-disable-line
   const set = (k: string) => (e: any) => setForm(f => ({ ...f, [k]: e.target.value }));
 

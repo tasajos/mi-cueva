@@ -1,0 +1,72 @@
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { api, type Property } from './api';
+import { useAuth } from './auth';
+import { Icon, money, toast } from './ui';
+
+/* Lista de inmuebles elegidos para pedir información (máx. 5), guardada en el navegador */
+export const MAX_SEL = 5;
+type Sel = { id: number; title: string; price_month: number };
+const KEY = 'mc_sel';
+let cur: Sel[] = (() => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; } })();
+const subs = new Set<() => void>();
+const save = (v: Sel[]) => { cur = v; localStorage.setItem(KEY, JSON.stringify(v)); subs.forEach(f => f()); };
+
+export function useSelection() {
+  const sel = useSyncExternalStore(f => { subs.add(f); return () => subs.delete(f); }, () => cur);
+  const has = (id: number) => sel.some(x => x.id === id);
+  const toggle = (p: Pick<Property, 'id' | 'title' | 'price_month'>) => {
+    if (has(p.id)) return save(sel.filter(x => x.id !== p.id));
+    if (sel.length >= MAX_SEL) { toast(`Puedes consultar hasta ${MAX_SEL} inmuebles a la vez.`); return; }
+    save([...sel, { id: p.id, title: p.title, price_month: Number(p.price_month) }]);
+    toast(sel.length + 1 === 1 ? 'Agregado. Elige hasta 5 y pide información a todos juntos.' : `Agregado (${sel.length + 1} de ${MAX_SEL})`);
+  };
+  return { sel, has, toggle, clear: () => save([]), remove: (id: number) => save(sel.filter(x => x.id !== id)) };
+}
+
+export function SelectToggle({ p, big }: { p: Pick<Property, 'id' | 'title' | 'price_month'>; big?: boolean }) {
+  const { user } = useAuth();
+  const { has, toggle } = useSelection();
+  if (user && user.role !== 'student') return null;
+  const on = has(p.id);
+  return <button type="button" className={`seltog${on ? ' on' : ''}${big ? ' big' : ''}`} aria-pressed={on}
+    onClick={e => { e.preventDefault(); e.stopPropagation(); toggle(p); }}>
+    <Icon n={on ? 'check' : 'plus'} s={15} />{on ? 'En mi consulta' : 'Consultar'}
+  </button>;
+}
+
+export function SelectBar() {
+  const { user } = useAuth();
+  const nav = useNavigate();
+  const { sel, remove, clear } = useSelection();
+  const [open, setOpen] = useState(false);
+  const [msg, setMsg] = useState('Hola, me interesa su inmueble. ¿Sigue disponible? ¿Qué incluye el precio y cuándo podría visitarlo?');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (!sel.length) setOpen(false); }, [sel.length]);
+  if (!sel.length || (user && user.role !== 'student')) return null;
+  const send = async () => {
+    if (!user) { toast('Ingresa o crea tu cuenta de estudiante para enviar la consulta.'); nav('/ingresar?modo=registro&rol=student&volver=/mis-consultas'); return; }
+    setBusy(true);
+    try {
+      await api('/student/inquiries', { body: { property_ids: sel.map(s => s.id), message: msg } });
+      clear(); toast('Consulta enviada. Te avisaremos aquí cuando respondan.'); nav('/mis-consultas');
+    } catch (e: any) { toast(e.message); } finally { setBusy(false); }
+  };
+  return <>
+    <div className="selbar" role="region" aria-label="Inmuebles elegidos para consultar">
+      <span className="cnt">{sel.length}</span>
+      <span className="txt"><b>{sel.length === 1 ? '1 inmueble elegido' : `${sel.length} inmuebles elegidos`}</b><small>Puedes elegir hasta {MAX_SEL} y preguntar a todos a la vez</small></span>
+      <button className="btn" type="button" onClick={() => setOpen(true)}><Icon n="chat" s={18} />Pedir información</button>
+    </div>
+    {open && <div className="dlgback" onClick={() => setOpen(false)}>
+      <div className="dlg" role="dialog" aria-label="Pedir más información" onClick={e => e.stopPropagation()}>
+        <div className="dlghead"><h2>Pedir más información</h2><button type="button" className="x" aria-label="Cerrar" onClick={() => setOpen(false)}><Icon n="x" /></button></div>
+        <p className="note">Cada propietario recibe tu mensaje y te responde en <b>Mis consultas</b>.</p>
+        <ul className="sellist">{sel.map(s => <li key={s.id}><span>{s.title}</span><b>{money(s.price_month)}</b>
+          <button type="button" aria-label={`Quitar ${s.title}`} onClick={() => remove(s.id)}><Icon n="x" s={16} /></button></li>)}</ul>
+        <label className="f">Tu consulta<textarea className="in" rows={4} maxLength={1000} value={msg} onChange={e => setMsg(e.target.value)} /></label>
+        <button className="btn" type="button" disabled={busy || msg.trim().length < 5} onClick={send}><Icon n="send" s={18} />{busy ? 'Enviando…' : `Enviar a ${sel.length === 1 ? '1 propietario' : `${sel.length} propietarios`}`}</button>
+      </div>
+    </div>}
+  </>;
+}

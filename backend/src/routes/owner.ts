@@ -12,7 +12,7 @@ import { config } from '../config';
 import { enrich } from './common';
 
 export const ownerRouter = Router();
-ownerRouter.use('/owner', requireRole('owner', 'admin'));
+ownerRouter.use('/owner', requireRole('owner', 'specialist', 'admin'));
 
 const propSchema = z.object({
   title: z.string().trim().min(5).max(140),
@@ -194,4 +194,28 @@ ownerRouter.get('/owner/matching-requests', ah(async (req, res) => {
       AND (un.id IS NULL OR 6371000*2*ASIN(SQRT(POW(SIN(RADIANS(p.lat-un.lat)/2),2)+COS(RADIANS(un.lat))*COS(RADIANS(p.lat))*POW(SIN(RADIANS(p.lng-un.lng)/2),2))) <= r.radius_m)
     ORDER BY r.created_at DESC LIMIT 200`, [req.user!.id]);
   res.json(rows);
+}));
+
+// ----- Consultas de estudiantes sobre mis inmuebles -----
+ownerRouter.get('/owner/inquiries', ah(async (req, res) => {
+  const rows = await q(`SELECT ii.id, ii.property_id, ii.reply, ii.replied_at, i.message, i.created_at,
+      s.full_name AS student_name, un.name AS university_name, p.title AS property_title,
+      (SELECT COUNT(*) FROM inquiry_items x WHERE x.inquiry_id=i.id) AS compared_with
+    FROM inquiry_items ii JOIN inquiries i ON i.id=ii.inquiry_id JOIN properties p ON p.id=ii.property_id
+    JOIN users s ON s.id=i.student_id LEFT JOIN universities un ON un.id=s.university_id
+    WHERE p.owner_id=? ORDER BY (ii.reply IS NULL) DESC, i.created_at DESC LIMIT 300`, [req.user!.id]);
+  res.json(rows);
+}));
+
+ownerRouter.get('/owner/inquiries/open', ah(async (req, res) => {
+  const [r] = await q('SELECT COUNT(*) AS n FROM inquiry_items ii JOIN properties p ON p.id=ii.property_id WHERE p.owner_id=? AND ii.reply IS NULL', [req.user!.id]);
+  res.json({ n: Number(r.n) });
+}));
+
+ownerRouter.post('/owner/inquiries/:id/reply', ah(async (req, res) => {
+  const { reply } = z.object({ reply: z.string().trim().min(2, 'Escribe tu respuesta.').max(1500) }).parse(req.body);
+  const r = await exec(`UPDATE inquiry_items ii JOIN properties p ON p.id=ii.property_id
+    SET ii.reply=?, ii.replied_at=NOW(), ii.seen_by_student=0 WHERE ii.id=? AND p.owner_id=?`, [reply, Number(req.params.id), req.user!.id]);
+  if (!r.affectedRows) throw new HttpError(404, 'Consulta no encontrada.');
+  res.json({ ok: true });
 }));

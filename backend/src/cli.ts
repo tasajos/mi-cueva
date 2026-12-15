@@ -33,6 +33,8 @@ export async function runCli(args: string[]): Promise<boolean> {
     if (!dir) throw new Error('No encuentro la carpeta database/');
     const conn = await mysql.createConnection({ ...config.db, multipleStatements: true, charset: 'utf8mb4' });
     await conn.query(fs.readFileSync(path.join(dir, 'schema.sql'), 'utf8'));
+    // Cambios sobre tablas ya existentes (se pueden correr varias veces)
+    await conn.query("ALTER TABLE users MODIFY role ENUM('student','owner','specialist','admin') NOT NULL DEFAULT 'student'");
     const [[{ n }]]: any = await conn.query('SELECT COUNT(*) AS n FROM amenities');
     if (!n) await conn.query(fs.readFileSync(path.join(dir, 'seeds.sql'), 'utf8'));
     if (rest.includes('--demo')) {

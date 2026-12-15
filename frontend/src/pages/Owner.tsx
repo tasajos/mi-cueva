@@ -254,3 +254,39 @@ export function Coincidencias() {
     </div>
   );
 }
+
+const fechaC = (d: string) => new Date(d).toLocaleString('es-BO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+export function Consultas() {
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [draft, setDraft] = useState<Record<number, string>>({});
+  const load = () => api<any[]>('/owner/inquiries').then(setRows).catch(e => toast(e.message));
+  useEffect(() => { load(); }, []);
+  const reply = async (id: number) => {
+    try { await api(`/owner/inquiries/${id}/reply`, { body: { reply: draft[id] || '' } }); toast('Respuesta enviada'); setDraft(d => ({ ...d, [id]: '' })); load(); }
+    catch (e: any) { toast(e.message); }
+  };
+  const open = (rows || []).filter(r => !r.reply).length;
+  return (
+    <div className="page">
+      <h1>Consultas de estudiantes</h1>
+      <p className="muted" style={{ marginTop: -8 }}>{open ? `Tienes ${open} ${open === 1 ? 'consulta' : 'consultas'} sin responder.` : 'Estás al día con tus respuestas.'} El estudiante ve tu respuesta en su cuenta.</p>
+      {rows && rows.length === 0 && <Empty icon="chat">Aún no recibiste consultas. Aparecerán aquí cuando un estudiante pida información de tus inmuebles.</Empty>}
+      {(rows || []).map(r => (
+        <div className="inq" key={r.id}>
+          <div className="ihead">
+            <span><b style={{ color: 'var(--ink)' }}>{r.student_name}</b>{r.university_name ? ` · ${r.university_name}` : ''} · {fechaC(r.created_at)}</span>
+            {r.reply ? <span className="answered"><Icon n="check" s={14} />Respondida</span> : <span className="pending">Sin responder</span>}
+          </div>
+          <span className="note">Sobre <Link to={`/inmueble/${r.property_id}`}><b>{r.property_title}</b></Link>{r.compared_with > 1 ? ` · lo está comparando con ${r.compared_with - 1} ${r.compared_with - 1 === 1 ? 'opción más' : 'opciones más'}` : ''}</span>
+          <div className="bubble them"><small>Consulta</small>{r.message}</div>
+          {r.reply ? <div className="bubble me"><small>Tu respuesta · {fechaC(r.replied_at)}</small>{r.reply}</div>
+            : <div className="replybox">
+                <textarea className="in" rows={2} maxLength={1500} placeholder="Escribe tu respuesta…" value={draft[r.id] || ''} onChange={e => setDraft(d => ({ ...d, [r.id]: e.target.value }))} />
+                <button className="btn" type="button" disabled={(draft[r.id] || '').trim().length < 2} onClick={() => reply(r.id)}><Icon n="send" s={18} />Responder</button>
+              </div>}
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -4,6 +4,7 @@ import { api, type Property, type University } from '../api';
 import { useAuth } from '../auth';
 import { SearchMap } from '../MapView';
 import { Cover, Empty, FC, Icon, Tags, TYPE, dist, money, toast, walk } from '../ui';
+import { SelectToggle } from '../inquiry';
 
 interface Filters { pets: boolean; garage: boolean; internet: '' | 'any' | 'own' | 'shared'; water: '' | 'shared' | 'own' | 'included'; transport: boolean; furnished: boolean; bathroom: boolean; type: string; maxPrice: string; gender: string; radius: number }
 const F0: Filters = { pets: false, garage: false, internet: '', water: '', transport: false, furnished: false, bathroom: false, type: '', maxPrice: '', gender: '', radius: 3000 };
@@ -52,6 +53,7 @@ export function PropCard({ p, idx, hot, onHover, fav, onFav }: { p: Property; id
         <h3>{p.title}</h3>
         <div className="meta"><span><Icon n="home" s={15} />{TYPE[p.type]}</span>{p.distance_m != null && <span><Icon n="pin" s={15} />{dist(p.distance_m)} · {walk(p.distance_m)}</span>}</div>
         <Tags p={p} />
+        {p.status === undefined || p.status === 'published' ? <SelectToggle p={p} /> : null}
       </div>
     </Link>
   );

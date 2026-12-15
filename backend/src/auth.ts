@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import { config } from './config';
 import { q } from './db';
 
-export type Role = 'student' | 'owner' | 'admin';
+export type Role = 'student' | 'owner' | 'specialist' | 'admin';
 export interface AuthUser { id: number; role: Role; full_name: string; email: string; whatsapp: string | null; university_id: number | null }
 declare global { namespace Express { interface Request { user?: AuthUser } } }
 

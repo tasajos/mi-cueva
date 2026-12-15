@@ -8,15 +8,19 @@ import chakuy from './assets/chakuy-logo.png';
 import Home from './pages/Home';
 import Ficha from './pages/Ficha';
 import Login from './pages/Login';
-import { Favoritos, Solicitudes } from './pages/Student';
-import { MisInmuebles, Publicar, Coincidencias } from './pages/Owner';
+import { Favoritos, MisConsultas, Solicitudes } from './pages/Student';
+import Especialista from './pages/Especialista';
+import { SelectBar } from './inquiry';
+import { MisInmuebles, Publicar, Coincidencias, Consultas } from './pages/Owner';
 import Admin from './pages/Admin';
 import Perfil from './pages/Perfil';
 
-function navFor(role?: string) {
-  const base = [{ to: '/', label: 'Buscar', icon: 'search' }];
-  if (role === 'student') return [...base, { to: '/favoritos', label: 'Favoritos', icon: 'heart' }, { to: '/mis-solicitudes', label: 'Lo que busco', icon: 'bell' }];
-  if (role === 'owner') return [...base, { to: '/propietario', label: 'Mis inmuebles', icon: 'home' }, { to: '/propietario/publicar', label: 'Publicar', icon: 'plus' }, { to: '/propietario/interesados', label: 'Interesados', icon: 'bell' }];
+type NavItem = { to: string; label: string; icon: string; badge?: boolean };
+function navFor(role?: string): NavItem[] {
+  const base: NavItem[] = [{ to: '/', label: 'Buscar', icon: 'search' }];
+  if (role === 'student') return [...base, { to: '/mis-consultas', label: 'Mis consultas', icon: 'chat', badge: true }, { to: '/favoritos', label: 'Favoritos', icon: 'heart' }, { to: '/mis-solicitudes', label: 'Lo que busco', icon: 'bell' }];
+  if (role === 'owner') return [...base, { to: '/propietario', label: 'Mis inmuebles', icon: 'home' }, { to: '/propietario/consultas', label: 'Consultas', icon: 'chat', badge: true }, { to: '/propietario/publicar', label: 'Publicar', icon: 'plus' }, { to: '/propietario/interesados', label: 'Interesados', icon: 'bell' }];
+  if (role === 'specialist') return [...base, { to: '/especialista', label: 'Panel', icon: 'star' }, { to: '/propietario', label: 'Inmuebles', icon: 'home' }, { to: '/propietario/consultas', label: 'Consultas', icon: 'chat', badge: true }, { to: '/propietario/publicar', label: 'Publicar', icon: 'plus' }];
   if (role === 'admin') return [...base, { to: '/admin', label: 'Panel', icon: 'shield' }, { to: '/propietario', label: 'Inmuebles', icon: 'home' }];
   return [...base, { to: '/ingresar?modo=registro&rol=owner', label: 'Publicar mi cuarto', icon: 'plus' }];
 }
@@ -28,12 +32,18 @@ function Header() {
   const loc = useLocation();
   useEffect(() => setOpen(false), [loc.pathname]);
   const items = navFor(user?.role);
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    const url = user?.role === 'student' ? '/student/inquiries/unread' : (user?.role === 'owner' || user?.role === 'specialist') ? '/owner/inquiries/open' : null;
+    if (url) api<{ n: number }>(url).then(r => setUnread(r.n)).catch(() => {}); else setUnread(0);
+  }, [user, loc.pathname]);
+  const badge = (i: NavItem) => i.badge && unread > 0 ? <span className="badge">{unread}</span> : null;
   return (
     <>
       <header className="top"><div className="wrap bar">
         <Link className="logo" to="/" aria-label="Micueva, inicio"><LogoMark /><span>mi<em>cueva</em></span></Link>
         <nav className="topnav" aria-label="Principal">
-          {items.map(i => <NavLink key={i.to} to={i.to} end>{i.label}</NavLink>)}
+          {items.map(i => <NavLink key={i.to} to={i.to} end>{i.label}{badge(i)}</NavLink>)}
         </nav>
         {user ? (
           <div className="menu">
@@ -53,7 +63,7 @@ function Header() {
         )}
       </div></header>
       <nav className="botnav" aria-label="Principal móvil">
-        {items.slice(0, 4).map(i => <NavLink key={i.to} to={i.to} end><Icon n={i.icon} s={20} />{i.label}</NavLink>)}
+        {items.slice(0, 4).map(i => <NavLink key={i.to} to={i.to} end><Icon n={i.icon} s={20} />{i.label}{badge(i)}</NavLink>)}
       </nav>
     </>
   );
@@ -103,12 +113,15 @@ export default function App() {
           <Route path="/" element={<Home />} />
           <Route path="/inmueble/:id" element={<Ficha />} />
           <Route path="/ingresar" element={<Login />} />
-          <Route path="/perfil" element={<RequireRole roles={['student', 'owner', 'admin']}><Perfil /></RequireRole>} />
+          <Route path="/perfil" element={<RequireRole roles={['student', 'owner', 'specialist', 'admin']}><Perfil /></RequireRole>} />
           <Route path="/favoritos" element={<RequireRole roles={['student']}><Favoritos /></RequireRole>} />
           <Route path="/mis-solicitudes" element={<RequireRole roles={['student']}><Solicitudes /></RequireRole>} />
-          <Route path="/propietario" element={<RequireRole roles={['owner', 'admin']}><MisInmuebles /></RequireRole>} />
-          <Route path="/propietario/publicar" element={<RequireRole roles={['owner', 'admin']}><Publicar /></RequireRole>} />
-          <Route path="/propietario/editar/:id" element={<RequireRole roles={['owner', 'admin']}><Publicar /></RequireRole>} />
+          <Route path="/mis-consultas" element={<RequireRole roles={['student']}><MisConsultas /></RequireRole>} />
+          <Route path="/propietario" element={<RequireRole roles={['owner', 'specialist', 'admin']}><MisInmuebles /></RequireRole>} />
+          <Route path="/propietario/publicar" element={<RequireRole roles={['owner', 'specialist', 'admin']}><Publicar /></RequireRole>} />
+          <Route path="/propietario/editar/:id" element={<RequireRole roles={['owner', 'specialist', 'admin']}><Publicar /></RequireRole>} />
+          <Route path="/propietario/consultas" element={<RequireRole roles={['owner', 'specialist', 'admin']}><Consultas /></RequireRole>} />
+          <Route path="/especialista" element={<RequireRole roles={['specialist']}><Especialista /></RequireRole>} />
           <Route path="/propietario/interesados" element={<RequireRole roles={['owner', 'admin']}><Coincidencias /></RequireRole>} />
           <Route path="/admin" element={<RequireRole roles={['admin']}><Admin /></RequireRole>} />
           <Route path="*" element={<div className="page"><h1>No encontramos esta página</h1><Link className="btn" to="/">Volver al inicio</Link></div>} />
@@ -116,6 +129,7 @@ export default function App() {
       </main>
       <Footer />
       <TeamButton />
+      <SelectBar />
       <Toaster />
     </AuthProvider>
   );

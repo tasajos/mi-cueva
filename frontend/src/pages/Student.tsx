@@ -74,3 +74,38 @@ export function Solicitudes() {
     </div>
   );
 }
+
+const fecha = (d: string) => new Date(d).toLocaleString('es-BO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+export function MisConsultas() {
+  const [rows, setRows] = useState<any[] | null>(null);
+  useEffect(() => {
+    api<any[]>('/student/inquiries').then(r => { setRows(r); api('/student/inquiries/seen', { method: 'POST' }).catch(() => {}); }).catch(e => toast(e.message));
+  }, []);
+  return (
+    <div className="page">
+      <h1>Mis consultas</h1>
+      <p className="muted" style={{ marginTop: -8 }}>Elige hasta 5 inmuebles con el botón <b>Consultar</b> y pregunta a todos a la vez. Aquí ves lo que responde cada propietario.</p>
+      {rows && rows.length === 0 && <Empty icon="chat">Todavía no enviaste consultas.<Link className="btn" to="/">Buscar cuartos</Link></Empty>}
+      {(rows || []).map(i => (
+        <div className="inq" key={i.id}>
+          <div className="ihead"><span>Enviada el {fecha(i.created_at)} a {i.items.length} {i.items.length === 1 ? 'propietario' : 'propietarios'}</span>
+            <span>{i.items.filter((x: any) => x.reply).length} de {i.items.length} respondieron</span></div>
+          <div className="bubble me"><small>Tu mensaje</small>{i.message}</div>
+          {i.items.map((x: any) => (
+            <div className="iitem" key={x.id}>
+              <Link to={`/inmueble/${x.property_id}`} className="thumb">{x.cover ? <img src={x.cover} alt="" /> : null}</Link>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <Link to={`/inmueble/${x.property_id}`}><b>{x.title}</b></Link><span className="muted">{TYPE[x.type as keyof typeof TYPE]} · {money(x.price_month)}</span>
+                  {x.reply ? <span className="answered"><Icon n="check" s={14} />Respondió</span> : <span className="pending">Esperando respuesta</span>}
+                </div>
+                {x.reply && <div className="bubble them"><small>{x.owner_name} · {fecha(x.replied_at)}</small>{x.reply}</div>}
+              </div>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}

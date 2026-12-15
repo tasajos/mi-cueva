@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS universities (
 
 CREATE TABLE IF NOT EXISTS users (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  role ENUM('student','owner','admin') NOT NULL DEFAULT 'student',
+  role ENUM('student','owner','specialist','admin') NOT NULL DEFAULT 'student',
   full_name VARCHAR(120) NOT NULL,
   email VARCHAR(160) NOT NULL UNIQUE,
   password_hash VARCHAR(255) NOT NULL,
@@ -122,3 +122,24 @@ CREATE TABLE IF NOT EXISTS contact_clicks (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (property_id) REFERENCES properties(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+-- Consultas de estudiantes: un mensaje a varios inmuebles (1 a 5); cada propietario responde lo suyo
+CREATE TABLE IF NOT EXISTS inquiries (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  student_id INT UNSIGNED NOT NULL,
+  message TEXT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS inquiry_items (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  inquiry_id INT UNSIGNED NOT NULL,
+  property_id INT UNSIGNED NOT NULL,
+  reply TEXT NULL,
+  replied_at DATETIME NULL,
+  seen_by_student TINYINT(1) NOT NULL DEFAULT 0,
+  UNIQUE KEY uq_inq_prop (inquiry_id, property_id),
+  FOREIGN KEY (inquiry_id) REFERENCES inquiries(id) ON DELETE CASCADE,
+  FOREIGN KEY (property_id) REFERENCES properties(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

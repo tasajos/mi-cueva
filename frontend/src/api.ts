@@ -10,7 +10,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   return data as T;
 }
 
-export type Role = 'student' | 'owner' | 'admin';
+export type Role = 'student' | 'owner' | 'specialist' | 'admin';
 export interface User { id: number; role: Role; full_name: string; email: string; whatsapp?: string | null; university_id?: number | null }
 export interface University { id: number; name: string; city: string; lat: number; lng: number }
 export interface Amenity { id: number; name: string; icon?: string | null }

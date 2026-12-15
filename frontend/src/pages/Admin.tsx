@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type Amenity, type Property, type University } from '../api';
 import { useAuth } from '../auth';
 import { LocationPicker } from '../MapView';
-import { Cover, Empty, FC, STATUS, TYPE, Tags, money, toast } from '../ui';
+import { Cover, Empty, Icon, STATUS, TYPE, Tags, money, toast } from '../ui';
 
-const ROLE: Record<string, string> = { student: 'Estudiante', owner: 'Propietario', admin: 'Superadmin' };
+export const ROLE: Record<string, string> = { student: 'Estudiante', owner: 'Propietario', specialist: 'Especialista', admin: 'Superadmin' };
+const ROLE_ICON: Record<string, string> = { student: 'cap', owner: 'key', specialist: 'star', admin: 'shield' };
 
 function Inmuebles() {
   const [st, setSt] = useState('pending');
@@ -41,45 +42,88 @@ function Inmuebles() {
   </>;
 }
 
+function NuevoUsuario({ onDone }: { onDone: () => void }) {
+  const empty = { full_name: '', email: '', whatsapp: '', role: 'owner', password: '' };
+  const [f, setF] = useState(empty);
+  const [made, setMade] = useState<{ email: string; password: string } | null>(null);
+  const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      const r = await api<{ id: number; password: string | null }>('/admin/users', { body: f });
+      toast('Usuario creado'); if (r.password) setMade({ email: f.email, password: r.password }); setF(empty); onDone();
+    } catch (err: any) { toast(err.message); }
+  };
+  return <form className="box newuser" onSubmit={submit}>
+    <h3><Icon n="plus" s={18} />Crear usuario</h3>
+    <div className="grid3">
+      <label className="f">Nombre completo<input className="in" required minLength={2} value={f.full_name} onChange={set('full_name')} /></label>
+      <label className="f">Correo<input className="in" type="email" required value={f.email} onChange={set('email')} /></label>
+      <label className="f">WhatsApp<input className="in" inputMode="tel" placeholder="591 7xxxxxxx" value={f.whatsapp} onChange={set('whatsapp')} /></label>
+      <label className="f">Rol<select value={f.role} onChange={set('role')}>{Object.entries(ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+      <label className="f">Contraseña<small>Déjala vacía y se genera una segura.</small><input className="in" type="text" minLength={8} autoComplete="new-password" value={f.password} onChange={set('password')} /></label>
+      <button className="btn" style={{ alignSelf: 'end' }}>Crear usuario</button>
+    </div>
+    {made && <div className="alert ok"><b>Cuenta creada.</b> Entrega estos datos a la persona (la contraseña no se vuelve a mostrar):<br />
+      Correo: <code>{made.email}</code> · Contraseña: <code>{made.password}</code>
+      <button type="button" className="btn sm ghost" style={{ marginLeft: 8 }} onClick={() => { navigator.clipboard?.writeText(`${made.email} / ${made.password}`); toast('Copiado'); }}>Copiar</button></div>}
+  </form>;
+}
+
 function Usuarios() {
   const { user } = useAuth();
   const [qs, setQs] = useState('');
+  const [role, setRole] = useState('all');
   const [rows, setRows] = useState<any[]>([]);
-  const load = () => api<any[]>(`/admin/users?q=${encodeURIComponent(qs)}`).then(setRows).catch(e => toast(e.message));
-  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [qs]); // eslint-disable-line
+  const [all, setAll] = useState<any[]>([]);
+  const [nuevo, setNuevo] = useState(false);
+  const load = () => {
+    api<any[]>(`/admin/users?q=${encodeURIComponent(qs)}&role=${role}`).then(setRows).catch(e => toast(e.message));
+    api<any[]>('/admin/users').then(setAll).catch(() => {});
+  };
+  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [qs, role]); // eslint-disable-line
   const patch = async (id: number, body: any) => { try { await api(`/admin/users/${id}`, { method: 'PATCH', body }); load(); } catch (e: any) { toast(e.message); } };
+  const count = (r: string) => r === 'all' ? all.length : all.filter(u => u.role === r).length;
   return <>
-    <input className="in" style={{ maxWidth: 420 }} placeholder="Buscar por nombre o correo" value={qs} onChange={e => setQs(e.target.value)} />
-    <div className="tscroll"><table className="t"><thead><tr><th>Nombre</th><th>Correo</th><th>WhatsApp</th><th>Rol</th><th>Inmuebles</th><th>Estado</th><th></th></tr></thead><tbody>
+    <div className="ubar">
+      <div className="rolechips">{['all', 'student', 'owner', 'specialist', 'admin'].map(r =>
+        <button key={r} type="button" className={`rc rc-${r}`} aria-pressed={role === r} onClick={() => setRole(r)}>
+          {r !== 'all' && <Icon n={ROLE_ICON[r]} s={15} />}{r === 'all' ? 'Todos' : ROLE[r]}<span>{count(r)}</span></button>)}</div>
+      <button className="btn" type="button" onClick={() => setNuevo(v => !v)}><Icon n={nuevo ? 'x' : 'plus'} s={18} />{nuevo ? 'Cerrar' : 'Crear usuario'}</button>
+    </div>
+    {nuevo && <NuevoUsuario onDone={load} />}
+    <input className="in" style={{ maxWidth: 420 }} placeholder="Buscar por nombre, correo o WhatsApp" value={qs} onChange={e => setQs(e.target.value)} />
+    {rows.length === 0 ? <Empty icon="users">No hay usuarios con ese filtro.</Empty> :
+    <div className="tscroll"><table className="t"><thead><tr><th>Usuario</th><th>WhatsApp</th><th>Rol</th><th>Actividad</th><th>Alta</th><th>Estado</th><th></th></tr></thead><tbody>
       {rows.map(u => <tr key={u.id}>
-        <td>{u.full_name}</td><td>{u.email}</td><td>{u.whatsapp || '—'}</td>
-        <td>{u.id === user!.id ? ROLE[u.role] : <select style={{ height: 36 }} value={u.role} onChange={e => patch(u.id, { role: e.target.value })}>{Object.entries(ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</td>
-        <td>{u.properties}</td>
+        <td><div className="ucell"><span className={`uav rc-${u.role}`}>{u.full_name.trim()[0]?.toUpperCase()}</span><div><b>{u.full_name}</b><div className="note">{u.email}{u.university_name ? ` · ${u.university_name}` : ''}</div></div></div></td>
+        <td>{u.whatsapp || '—'}</td>
+        <td>{u.id === user!.id ? <span className={`rolepill rc-${u.role}`}>{ROLE[u.role]}</span> : <select className={`rolesel rc-${u.role}`} value={u.role} onChange={e => patch(u.id, { role: e.target.value })}>{Object.entries(ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</td>
+        <td className="note">{u.role === 'student' ? `${u.inquiries} consultas` : `${u.properties} inmuebles`}</td>
+        <td className="note">{new Date(u.created_at).toLocaleDateString('es-BO')}</td>
         <td><span className={`status ${u.status === 'active' ? 's-published' : 's-rejected'}`}>{u.status === 'active' ? 'Activo' : 'Suspendido'}</span></td>
         <td>{u.id !== user!.id && <button className="btn sm ghost" type="button" onClick={() => patch(u.id, { status: u.status === 'active' ? 'suspended' : 'active' })}>{u.status === 'active' ? 'Suspender' : 'Reactivar'}</button>}</td>
       </tr>)}
-    </tbody></table></div>
+    </tbody></table></div>}
   </>;
 }
 
-function Catalogos() {
-  const [ams, setAms] = useState<Amenity[]>([]);
+/** Universidades: lo usan el superadmin y el especialista (este último no puede eliminar). */
+export function Universidades({ canDelete }: { canDelete: boolean }) {
   const [unis, setUnis] = useState<University[]>([]);
-  const [na, setNa] = useState('');
   const [nu, setNu] = useState({ name: '', city: '', lat: '', lng: '' });
-  const load = () => { api<Amenity[]>('/amenities').then(setAms); api<University[]>('/universities').then(setUnis); };
+  const load = () => { api<University[]>('/universities').then(setUnis); };
   useEffect(load, []);
-  const run = async (fn: () => Promise<any>, ok: string) => { try { await fn(); toast(ok); load(); } catch (e: any) { toast(e.message); } };
+  const run = async (fn: () => Promise<any>, ok: string) => { try { await fn(); toast(ok); load(); return true; } catch (e: any) { toast(e.message); return false; } };
   return <>
-    <h2>Universidades</h2>
-    <div className="tscroll"><table className="t"><thead><tr><th>Nombre</th><th>Ciudad</th><th>Lat, Lng</th><th></th></tr></thead><tbody>
-      {unis.map(u => <tr key={u.id}><td>{u.name}</td><td>{u.city}</td><td>{u.lat}, {u.lng}</td>
-        <td><button className="btn sm danger" type="button" onClick={() => confirm(`¿Eliminar ${u.name}?`) && run(() => api(`/admin/universities/${u.id}`, { method: 'DELETE' }), 'Eliminada')}>Eliminar</button></td></tr>)}
+    <div className="tscroll"><table className="t"><thead><tr><th>Nombre</th><th>Ciudad</th><th>Ubicación</th>{canDelete && <th></th>}</tr></thead><tbody>
+      {unis.map(u => <tr key={u.id}><td><b>{u.name}</b></td><td>{u.city}</td><td className="note">{Number(u.lat).toFixed(5)}, {Number(u.lng).toFixed(5)}</td>
+        {canDelete && <td><button className="btn sm danger" type="button" onClick={() => confirm(`¿Eliminar ${u.name}?`) && run(() => api(`/admin/universities/${u.id}`, { method: 'DELETE' }), 'Eliminada')}>Eliminar</button></td>}</tr>)}
     </tbody></table></div>
-    <form className="grid2 box" onSubmit={e => {
+    <form className="grid2 box" onSubmit={async e => {
       e.preventDefault();
       if (nu.lat === '' || nu.lng === '') { toast('Marca la universidad en el mapa.'); return; }
-      run(() => api('/admin/universities', { body: nu }), 'Universidad agregada').then(() => setNu({ name: '', city: '', lat: '', lng: '' }));
+      if (await run(() => api('/admin/universities', { body: nu }), 'Universidad agregada')) setNu({ name: '', city: '', lat: '', lng: '' });
     }}>
       <h3 style={{ gridColumn: '1/-1', margin: 0 }}>Agregar universidad</h3>
       <label className="f">Nombre<input className="in" required value={nu.name} onChange={e => setNu({ ...nu, name: e.target.value })} /></label>
@@ -90,6 +134,18 @@ function Catalogos() {
         hint="Busca la universidad por nombre o toca el mapa sobre su entrada principal. Puedes arrastrar el pin para ajustarlo." />
       <button className="btn" style={{ gridColumn: '1/-1', justifySelf: 'start' }}>Agregar universidad</button>
     </form>
+  </>;
+}
+
+function Catalogos() {
+  const [ams, setAms] = useState<Amenity[]>([]);
+  const [na, setNa] = useState('');
+  const load = () => { api<Amenity[]>('/amenities').then(setAms); };
+  useEffect(load, []);
+  const run = async (fn: () => Promise<any>, ok: string) => { try { await fn(); toast(ok); load(); } catch (e: any) { toast(e.message); } };
+  return <>
+    <h2>Universidades</h2>
+    <Universidades canDelete />
     <h2>Comodidades</h2>
     <div className="seg">{ams.map(a => <button key={a.id} type="button" title="Eliminar" onClick={() => confirm(`¿Eliminar "${a.name}"?`) && run(() => api(`/admin/amenities/${a.id}`, { method: 'DELETE' }), 'Eliminada')}>{a.name} ✕</button>)}</div>
     <form style={{ display: 'flex', gap: 8, maxWidth: 480 }} onSubmit={e => { e.preventDefault(); run(() => api('/admin/amenities', { body: { name: na } }), 'Agregada').then(() => setNa('')); }}>
@@ -99,23 +155,33 @@ function Catalogos() {
 }
 
 export default function Admin() {
+  const { user } = useAuth();
   const [tab, setTab] = useState<'inm' | 'usr' | 'cat'>('inm');
   const [s, setS] = useState<any>(null);
   useEffect(() => { api('/admin/stats').then(setS).catch(() => {}); }, [tab]);
+  const tiles = s ? [
+    { k: 'Por revisar', v: s.properties.pending, i: 'eye', c: 'amber', go: () => setTab('inm') },
+    { k: 'Publicados', v: s.properties.published, i: 'home', c: 'green' },
+    { k: 'Estudiantes', v: s.users.student || 0, i: 'cap', c: 'blue', go: () => setTab('usr') },
+    { k: 'Propietarios', v: s.users.owner || 0, i: 'key', c: 'terra', go: () => setTab('usr') },
+    { k: 'Especialistas', v: s.users.specialist || 0, i: 'star', c: 'violet', go: () => setTab('usr') },
+    { k: 'Consultas sin responder', v: s.inquiries?.open || 0, i: 'chat', c: 'rose' },
+    { k: 'Contactos WhatsApp (30 días)', v: s.clicks.last30, i: 'bolt', c: 'teal' },
+  ] : [];
   return (
     <div className="page">
-      <h1>Panel del superadministrador</h1>
-      {s && <div className="stats">
-        <div className="stat" style={FC.transport}><span>Por revisar</span><b>{s.properties.pending}</b></div>
-        <div className="stat" style={FC.water}><span>Publicados</span><b>{s.properties.published}</b></div>
-        <div className="stat" style={FC.internet}><span>Estudiantes</span><b>{s.users.student || 0}</b></div>
-        <div className="stat" style={FC.pets}><span>Propietarios</span><b>{s.users.owner || 0}</b></div>
-        <div className="stat" style={FC.garage}><span>Contactos por WhatsApp (30 días)</span><b>{s.clicks.last30}</b></div>
-      </div>}
-      <div className="tabs">
-        <button type="button" aria-pressed={tab === 'inm'} onClick={() => setTab('inm')}>Inmuebles</button>
-        <button type="button" aria-pressed={tab === 'usr'} onClick={() => setTab('usr')}>Usuarios</button>
-        <button type="button" aria-pressed={tab === 'cat'} onClick={() => setTab('cat')}>Universidades y comodidades</button>
+      <div className="adminhero">
+        <div><span className="kick">Panel del superadministrador</span><h1>Hola, {user?.full_name.split(' ')[0]}</h1>
+          <p>{s ? (s.properties.pending ? `Tienes ${s.properties.pending} ${s.properties.pending === 1 ? 'inmueble' : 'inmuebles'} esperando revisión.` : 'No hay inmuebles pendientes de revisión.') : ' '}</p></div>
+        <Icon n="shield" s={64} w={1.2} />
+      </div>
+      {s && <div className="kpis">{tiles.map(t =>
+        <button key={t.k} type="button" className={`kpi k-${t.c}`} onClick={t.go} disabled={!t.go}>
+          <span className="ki"><Icon n={t.i} s={20} /></span><b>{t.v}</b><span>{t.k}</span></button>)}</div>}
+      <div className="tabs pill">
+        <button type="button" aria-pressed={tab === 'inm'} onClick={() => setTab('inm')}><Icon n="home" s={17} />Inmuebles</button>
+        <button type="button" aria-pressed={tab === 'usr'} onClick={() => setTab('usr')}><Icon n="users" s={17} />Usuarios</button>
+        <button type="button" aria-pressed={tab === 'cat'} onClick={() => setTab('cat')}><Icon n="cap" s={17} />Universidades y comodidades</button>
       </div>
       {tab === 'inm' && <Inmuebles />}{tab === 'usr' && <Usuarios />}{tab === 'cat' && <Catalogos />}
     </div>
