@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useParams } from 'react-router-dom';
 import { MapContainer, Marker, Circle } from 'react-leaflet';
 import { api, type Property } from '../api';
@@ -120,16 +121,40 @@ export default function Ficha() {
         </aside>
       </div>
       {published && <div className="waBar"><div><b>{money(p.price_month)}</b><div className="note">/mes</div></div><button className="btn wa" type="button" onClick={contact}><WaIcon />WhatsApp</button></div>}
-      {lb != null && photos.length > 0 && (
-        <div className="lightbox" onClick={() => setLb(null)} role="dialog" aria-label="Fotos">
-          <img src={photos[lb].url} alt="" onClick={e => e.stopPropagation()} />
-          <button className="btn ghost x" type="button" onClick={() => setLb(null)}>Cerrar</button>
-          {photos.length > 1 && <>
-            <button className="nav" style={{ left: 16 }} type="button" onClick={e => { e.stopPropagation(); setLb((lb - 1 + photos.length) % photos.length); }}>‹</button>
-            <button className="nav" style={{ right: 16 }} type="button" onClick={e => { e.stopPropagation(); setLb((lb + 1) % photos.length); }}>›</button>
-          </>}
-        </div>
-      )}
+      {lb != null && photos.length > 0 && <Visor photos={photos} i={lb} setI={setLb} title={p.title} />}
     </div>
   );
+}
+
+/** Visor de fotos: ventana centrada (no ocupa toda la pantalla), con miniaturas y teclado. */
+function Visor({ photos, i, setI, title }: { photos: { url: string }[]; i: number; setI: (n: number | null) => void; title: string }) {
+  const n = photos.length;
+  const go = (k: number) => setI((k + n) % n);
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setI(null); if (e.key === 'ArrowRight') go(i + 1); if (e.key === 'ArrowLeft') go(i - 1); };
+    window.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow; document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
+  }, [i]); // eslint-disable-line
+  useEffect(() => { strip.current?.querySelector<HTMLElement>('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); }, [i]);
+  return createPortal(
+    <div className="visor-bg" onClick={() => setI(null)}>
+      <div className="visor" role="dialog" aria-modal="true" aria-label={`Fotos de ${title}`} onClick={e => e.stopPropagation()}>
+        <div className="vhead">
+          <div><b>{title}</b><span>Foto {i + 1} de {n}</span></div>
+          <button type="button" className="vx" aria-label="Cerrar" onClick={() => setI(null)}><Icon n="x" s={18} /></button>
+        </div>
+        <div className="vstage">
+          <img key={i} src={photos[i].url} alt={`Foto ${i + 1}`} />
+          {n > 1 && <>
+            <button type="button" className="vnav prev" aria-label="Anterior" onClick={() => go(i - 1)}><Icon n="left" s={20} /></button>
+            <button type="button" className="vnav next" aria-label="Siguiente" onClick={() => go(i + 1)}><Icon n="right" s={20} /></button>
+          </>}
+        </div>
+        {n > 1 && <div className="vthumbs" ref={strip}>
+          {photos.map((ph, k) => <button type="button" key={k} aria-current={k === i} onClick={() => go(k)}><img src={ph.url} alt="" loading="lazy" /></button>)}
+        </div>}
+      </div>
+    </div>, document.body);
 }
