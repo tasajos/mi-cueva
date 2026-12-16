@@ -7,7 +7,7 @@ import { Cover, Empty, FC, Icon, Tags, TYPE, dist, money, toast, walk, toastErro
 import { SelectToggle } from '../inquiry';
 
 interface Filters { pets: boolean; garage: boolean; internet: '' | 'any' | 'own' | 'shared'; water: '' | 'shared' | 'own' | 'included'; transport: boolean; furnished: boolean; bathroom: boolean; type: string; maxPrice: string; gender: string; radius: number }
-const F0: Filters = { pets: false, garage: false, internet: '', water: '', transport: false, furnished: false, bathroom: false, type: '', maxPrice: '', gender: '', radius: 3000 };
+const F0: Filters = { pets: false, garage: false, internet: '', water: '', transport: false, furnished: false, bathroom: false, type: '', maxPrice: '', gender: '', radius: 1500 };
 const load = <T,>(k: string, d: T): T => { try { const v = sessionStorage.getItem(k); return v ? { ...d, ...JSON.parse(v) } : d; } catch { return d; } };
 
 const SLIDES = [
@@ -86,7 +86,7 @@ export default function Home() {
   const [unis, setUnis] = useState<University[]>([]);
   const [uniId, setUniId] = useState<number | 'me'>(() => load('mc_uni', { v: 0 as number | 'me' }).v);
   const [me, setMe] = useState<[number, number] | null>(null);
-  const [f, setF] = useState<Filters>(() => load('mc_f', F0));
+  const [f, setF] = useState<Filters>(() => load('mc_f2', F0));
   const [items, setItems] = useState<Property[] | null>(null);
   const [hot, setHot] = useState<number | null>(null);
   const { favs, toggle } = useFavorites();
@@ -99,7 +99,7 @@ export default function Home() {
       if (uniId !== 'me' && !ok(uniId)) setUniId(ok(user?.university_id) ? user!.university_id! : u[0]?.id || 0);
     }).catch(e => toastError(e.message));
   }, []); // eslint-disable-line
-  useEffect(() => { sessionStorage.setItem('mc_f', JSON.stringify(f)); }, [f]);
+  useEffect(() => { sessionStorage.setItem('mc_f2', JSON.stringify(f)); }, [f]);
   useEffect(() => { if (uniId !== 'me') sessionStorage.setItem('mc_uni', JSON.stringify({ v: uniId })); }, [uniId]);
 
   const uni = typeof uniId === 'number' ? unis.find(u => u.id === uniId) || null : null;
@@ -176,7 +176,7 @@ export default function Home() {
         <label className="sel"><span className="si"><Icon n="home" s={15} /></span><span className="sl">Tipo</span><select value={f.type} onChange={e => set({ type: e.target.value })}><option value="">Todos</option>{Object.entries(TYPE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         <label className="sel"><span className="si"><Icon n="bolt" s={15} /></span><span className="sl">Hasta</span><select value={f.maxPrice} onChange={e => set({ maxPrice: e.target.value })}><option value="">Sin límite</option>{[500, 800, 1000, 1500, 2000, 3000].map(n => <option key={n} value={n}>{money(n)}</option>)}</select></label>
         <label className="sel"><span className="si"><Icon n="users" s={15} /></span><span className="sl">Para</span><select value={f.gender} onChange={e => set({ gender: e.target.value })}><option value="">Todos</option><option value="women">Mujeres</option><option value="men">Varones</option></select></label>
-        <label className="sel"><span className="si"><Icon n="pin" s={15} /></span><span className="sl">Radio</span><select value={f.radius} onChange={e => set({ radius: Number(e.target.value) })}>{[1000, 2000, 3000, 5000, 10000].map(n => <option key={n} value={n}>{n / 1000} km</option>)}</select></label>
+        <label className="sel"><span className="si"><Icon n="pin" s={15} /></span><span className="sl">Radio</span><select value={f.radius} onChange={e => set({ radius: Number(e.target.value) })}>{[500, 1000, 1500, 2000, 3000].map(n => <option key={n} value={n}>{n < 1000 ? `${n} m` : `${n / 1000} km`}</option>)}</select></label>
         </div>
       </div>
 

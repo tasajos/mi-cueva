@@ -37,9 +37,10 @@ export function BaseLayers() {
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 export const pinIcon = (html: string, cls = '') => L.divIcon({ className: 'mc-icon', html: `<span class="pin ${cls}">${html}</span>`, iconSize: [0, 0] });
 
-function Recenter({ center, zoom }: { center: [number, number]; zoom: number }) {
+function Recenter({ center, radius }: { center: [number, number]; radius: number }) {
   const map = useMap();
-  useEffect(() => { const c = map.getCenter(); if (Math.abs(c.lat - center[0]) > 1e-6 || Math.abs(c.lng - center[1]) > 1e-6) map.setView(center, zoom, { animate: false }); }, [center[0], center[1]]); // eslint-disable-line
+  // Encuadra el círculo de búsqueda completo cuando cambia el centro o el radio
+  useEffect(() => { map.fitBounds(L.latLng(center[0], center[1]).toBounds(radius * 2), { padding: [24, 24], maxZoom: 17, animate: false }); }, [center[0], center[1], radius]); // eslint-disable-line
   return null;
 }
 
@@ -49,9 +50,9 @@ export function SearchMap({ center, radius, items, uni, hot, onHover, onPick }: 
 }) {
   const icons = useMemo(() => new Map(items.map(p => [p.id, { n: pinIcon(esc(money(p.price_month))), h: pinIcon(esc(money(p.price_month)), 'hot') }])), [items]);
   return (
-    <MapContainer center={center} zoom={14} scrollWheelZoom preferCanvas style={{ height: '100%' }}>
+    <MapContainer center={center} zoom={15} scrollWheelZoom preferCanvas style={{ height: '100%' }}>
       <BaseLayers />
-      <Recenter center={center} zoom={14} />
+      <Recenter center={center} radius={radius} />
       <Circle center={center} radius={radius} pathOptions={{ color: '#E4572E', weight: 2, fillOpacity: .05, dashArray: '6 6' }} />
       {uni && <Marker position={[uni.lat, uni.lng]} icon={pinIcon('🎓 ' + esc(uni.name.split('·')[0].split('(')[0].trim().slice(0, 28)), 'uni')} zIndexOffset={-100} />}
       {items.map(p => (

@@ -51,7 +51,7 @@ publicRouter.get('/amenities', ah(async (_req, res) => {
 const searchSchema = z.object({
   lat: z.coerce.number().min(-90).max(90),
   lng: z.coerce.number().min(-180).max(180),
-  radius: z.coerce.number().min(100).max(50000).default(3000),
+  radius: z.coerce.number().min(100).max(50000).default(1500),
   pets: z.enum(['1']).optional(),
   garage: z.enum(['1']).optional(),
   internet: z.enum(['own', 'shared', 'any']).optional(),
