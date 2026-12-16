@@ -26,6 +26,7 @@ export const config = {
   uploadsDir: path.resolve(process.env.UPLOADS_DIR || './uploads'),
   webDir: process.env.WEB_DIR ? path.resolve(process.env.WEB_DIR) : '',
   uploadsUrl: (process.env.UPLOADS_URL || '/uploads').replace(/\/$/, ''),
+  mediaFallback: (process.env.MEDIA_FALLBACK_URL || '').replace(/\/$/, ''),
   teamWhatsapp: (process.env.TEAM_WHATSAPP || '').replace(/\D/g, ''),
   corsOrigin: process.env.CORS_ORIGIN || '',
   cookieSecure: process.env.COOKIE_SECURE === 'true',

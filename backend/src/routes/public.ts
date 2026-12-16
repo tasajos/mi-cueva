@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { Router } from 'express';
 import { z } from 'zod';
 import { q, exec } from '../db';
@@ -9,15 +11,23 @@ import { linesNear, lineShapes, plan, transitStats } from '../transit';
 
 export const publicRouter = Router();
 
+// VERSION lo crea scripts/release.sh; en desarrollo no existe. El despliegue lo usa para confirmar qué versión está en línea
+const versionFile = path.join(__dirname, '..', 'VERSION');
+const version = fs.existsSync(versionFile) ? fs.readFileSync(versionFile, 'utf8').trim() : null;
+
 publicRouter.get('/health', ah(async (_req, res) => {
   await q('SELECT 1');
-  res.json({ ok: true });
+  res.json({ ok: true, version });
 }));
 
 // Fotos guardadas en Google Drive: solo se sirven las que están registradas en la base
 publicRouter.get('/media/:id', ah(async (req, res) => {
   const id = String(req.params.id);
-  if (!/^[\w-]{10,100}$/.test(id) || !driveActivo()) throw new HttpError(404, 'Foto no encontrada.');
+  if (!/^[\w-]{10,100}$/.test(id)) throw new HttpError(404, 'Foto no encontrada.');
+  if (!driveActivo()) {
+    if (config.mediaFallback) return res.redirect(`${config.mediaFallback}/api/media/${id}`);
+    throw new HttpError(404, 'Foto no encontrada.');
+  }
   const [ph] = await q('SELECT id FROM property_photos WHERE url=? LIMIT 1', [`/api/media/${id}`]);
   if (!ph) throw new HttpError(404, 'Foto no encontrada.');
   const f = await fotoDrive(id);

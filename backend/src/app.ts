@@ -14,6 +14,10 @@ import { adminRouter } from './routes/admin';
 export function createApp() {
   const app = express();
   app.use(config.uploadsUrl, express.static(config.uploadsDir, { maxAge: '7d' }));
+  // Desarrollo: las fotos que no están en esta PC se piden a producción
+  if (config.mediaFallback) {
+    app.get(/^\/uploads\/([\w-]+\.\w+)$/, (req, res) => res.redirect(`${config.mediaFallback}/uploads/${req.params[0]}`));
+  }
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(express.json({ limit: '1mb' }));

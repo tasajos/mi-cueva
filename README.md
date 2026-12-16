@@ -18,14 +18,30 @@ cd ../frontend && npm install && npm run dev   # http://localhost:5173 (proxy a 
 ```
 Crear superadmin: `cd backend && npm run build && node dist/create-admin.js correo@dominio "Nombre"` (genera y muestra una contraseña fuerte).
 
-## Publicar cambios (un solo comando en cada lado)
-1. En tu PC, con los cambios ya en commit: `bash scripts/release.sh`
-   Compila frontend y backend y sube el paquete listo a la rama `release` de GitHub.
-2. En la Terminal de cPanel: `~/micueva-deploy.sh`
-   Descarga la rama `release`, guarda la versión anterior, copia los archivos (conserva `.env` y `uploads/`), corre migraciones y reinicia la app.
-   Si algo sale mal: `~/micueva-deploy.sh rollback`.
+## Publicar cambios (un solo comando)
+Una sola vez: copiar `.deploy.env.example` a `.deploy.env` y poner en `SSH_USER` el usuario de cPanel. Git ignora ese archivo.
 
-Instalar el script en el hosting (una sola vez):
+Con los cambios ya en commit en `main`, desde PowerShell:
+
+| Comando | Qué hace |
+|---|---|
+| `.\scripts\deploy.cmd` | Publica en producción |
+| `.\scripts\deploy.cmd traer-db` | Copia la base de producción a la PC (reemplaza la local y guarda antes una copia en `backups/`) |
+| `.\scripts\deploy.cmd backup` | Guarda una copia de la base en el servidor |
+| `.\scripts\deploy.cmd rollback` | Vuelve al código anterior (no toca la base) |
+
+En Git Bash es igual con `bash scripts/deploy.sh`. Publicar hace esto:
+1. Sube `main`, reinstala paquetes de Node solo si cambió algún `package-lock.json`, compila y sube el paquete a la rama `release`.
+2. En el servidor guarda una copia de la base en `~/micueva-backups` (conserva 10) y la versión anterior del código.
+3. Instala los archivos (conserva `.env` y `uploads/`), aplica los cambios de base pendientes y reinicia.
+4. Comprueba en `/api/health` que responda la versión nueva. Si falla la migración o la app da error, repone el código anterior.
+
+El servidor no necesita `npm install`: los paquetes van dentro de `dist/server.js`.
+Los cambios de tablas existentes van en `database/migrations/` (ver su README).
+
+También se puede hacer en dos pasos: `bash scripts/release.sh` en la PC y `~/micueva-deploy.sh` en la Terminal de cPanel.
+
+Instalar el script en el hosting a mano (opcional, `deploy` ya lo hace):
 `curl -fsSL https://raw.githubusercontent.com/tasajos/mi-cueva/main/scripts/deploy-server.sh -o ~/micueva-deploy.sh && chmod +x ~/micueva-deploy.sh`
 
 ## Producción (Spaceship / cPanel), instalación inicial

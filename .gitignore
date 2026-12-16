@@ -7,3 +7,7 @@ backend/dist/
 deploy/
 *.log
 credenciales/
+
+# Acceso al hosting y copias de la base (datos personales): nunca a git
+.deploy.env
+backups/

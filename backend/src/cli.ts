@@ -42,6 +42,23 @@ export async function runCli(args: string[]): Promise<boolean> {
     await conn.query("ALTER TABLE users MODIFY role ENUM('student','owner','specialist','admin') NOT NULL DEFAULT 'student'");
     const [[{ n }]]: any = await conn.query('SELECT COUNT(*) AS n FROM amenities');
     if (!n) await conn.query(fs.readFileSync(path.join(dir, 'seeds.sql'), 'utf8'));
+    // Cambios versionados: cada archivo de database/migrations se aplica una sola vez, en orden
+    await conn.query('CREATE TABLE IF NOT EXISTS schema_migrations (name VARCHAR(190) PRIMARY KEY, applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    const migDir = path.join(dir, 'migrations');
+    const files = fs.existsSync(migDir) ? fs.readdirSync(migDir).filter(f => f.endsWith('.sql')).sort() : [];
+    const [applied]: any = await conn.query('SELECT name FROM schema_migrations');
+    const done = new Set(applied.map((r: any) => r.name));
+    const pending = files.filter(f => !done.has(f));
+    for (const f of pending) {
+      try {
+        await conn.query(fs.readFileSync(path.join(migDir, f), 'utf8'));
+      } catch (e: any) {
+        throw new Error(`Falló la migración ${f}: ${e.message}`);
+      }
+      await conn.query('INSERT INTO schema_migrations (name) VALUES (?)', [f]);
+      console.log(`Migración aplicada: ${f}`);
+    }
+    if (!pending.length) console.log('Sin migraciones pendientes.');
     if (rest.includes('--demo')) {
       const [[{ d }]]: any = await conn.query("SELECT COUNT(*) AS d FROM properties WHERE title LIKE '[Demo]%'");
       if (!d) await conn.query(fs.readFileSync(path.join(dir, 'demo.sql'), 'utf8'));
