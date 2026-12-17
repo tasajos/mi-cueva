@@ -726,3 +726,25 @@ select.tq{appearance:auto;flex:1 1 180px}
  .ofilters button{flex:none}
  .ohead .btn{width:100%}
 }
+
+/* ---------- Buscador de lugares ---------- */
+.psearch{position:relative;z-index:1100}
+.psin{position:relative}
+.psin>svg{position:absolute;left:14px;top:50%;translate:0 -50%;color:var(--mute);pointer-events:none}
+.psin .in{padding-left:42px;padding-right:40px;height:48px;font-size:16px}
+.psx{position:absolute;right:8px;top:50%;translate:0 -50%;width:30px;height:30px;border:0;border-radius:50%;background:var(--soft);color:var(--mute);font-size:18px;line-height:1}
+.psx:hover{background:var(--line);color:var(--ink)}
+.psspin{position:absolute;right:14px;top:50%;width:18px;height:18px;margin-top:-9px;border:2px solid var(--line);border-top-color:var(--navy);border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.psres{position:absolute;left:0;right:0;top:calc(100% + 6px);list-style:none;margin:0;padding:6px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 36px -12px rgba(17,24,39,.28);max-height:340px;overflow:auto;animation:popin .18s var(--ease)}
+.psres li{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:8px;cursor:pointer;font-weight:400}
+.psres li>svg{flex:none;color:var(--terra)}
+.psres li>span{flex:1;display:flex;flex-direction:column;line-height:1.3}
+.psres li b{font-size:14px;font-weight:600;color:var(--ink)}
+.psres li small{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.psres li em{font-style:normal;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--tint-navy);color:var(--navy);flex:none}
+.psres li[aria-selected=true]{background:var(--soft)}
+.psres li.psnone{cursor:default;color:var(--mute);font-size:14px}
+.psres li.psattr{cursor:default;padding:4px 12px 2px;font-size:11px;color:#9CA3AF;justify-content:flex-end}
+div.f{display:flex;flex-direction:column;gap:6px}
+.psin .in{scroll-margin-top:84px}
