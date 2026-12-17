@@ -5,44 +5,89 @@ import { MapContainer, Marker, useMapEvents } from 'react-leaflet';
 import { api, type Amenity, type Photo, type Property, type Transport, type University } from '../api';
 import { useAuth } from '../auth';
 import { BaseLayers } from '../MapView';
-import { Cover, Empty, FC, GARAGE, Icon, STATUS, TRANSPORT, TYPE, WaIcon, money, toast, b, toastError, confirmDialog } from '../ui';
+import { Cover, Empty, FC, NoPhoto, GARAGE, Icon, STATUS, TRANSPORT, TYPE, WaIcon, money, toast, b, toastError, confirmDialog } from '../ui';
 
 /* ================= Mis inmuebles ================= */
+const FILTERS: [string, string][] = [['all', 'Todos'], ['published', 'Publicados'], ['pending', 'En revisión'], ['paused', 'Pausados'], ['rented', 'Alquilados'], ['rejected', 'Rechazados']];
+
 export function MisInmuebles() {
   const { user } = useAuth();
   const [items, setItems] = useState<Property[] | null>(null);
+  const [flt, setFlt] = useState('all');
   const load = () => api<Property[]>('/owner/properties').then(setItems).catch(e => toastError(e.message));
   useEffect(() => { load(); }, []);
   const status = async (p: Property, s: string) => { try { await api(`/owner/properties/${p.id}/status`, { method: 'PATCH', body: { status: s } }); load(); } catch (e: any) { toastError(e.message); } };
   const del = async (p: Property) => { if (!(await confirmDialog({ title: '¿Eliminar este inmueble?', message: `"${p.title}" se borrará con sus fotos. No se puede deshacer.`, ok: 'Eliminar', danger: true }))) return; await api(`/owner/properties/${p.id}`, { method: 'DELETE' }); toast('Eliminado'); load(); };
+  const all = items || [];
+  const count = (s: string) => s === 'all' ? all.length : all.filter(p => p.status === s).length;
+  const shown = flt === 'all' ? all : all.filter(p => p.status === flt);
   return (
     <div className="page">
-      <div className="lhead"><h1>{user?.role === 'admin' ? 'Inmuebles (vista propietario)' : 'Mis inmuebles'}</h1>
-        <Link className="btn terra" to="/propietario/publicar"><Icon n="plus" />Publicar un lugar</Link></div>
-      {items && items.length > 0 && <div className="stats">
-        <div className="stat" style={FC.water}><span>Publicados</span><b>{items.filter(p => p.status === 'published').length}</b></div>
-        <div className="stat" style={FC.transport}><span>En revisión</span><b>{items.filter(p => p.status === 'pending').length}</b></div>
-        <div className="stat" style={FC.internet}><span>Vistas totales</span><b>{items.reduce((a, p) => a + (p.views || 0), 0)}</b></div>
-      </div>}
-      {items && items.length === 0 && <Empty icon="home">Aún no publicaste nada. Te toma 3 minutos.<Link className="btn terra" to="/propietario/publicar">Publicar mi primer cuarto</Link></Empty>}
-      {(items || []).map(p => (
-        <div className="lrow" key={p.id}>
-          <div className="ph"><Cover p={p} /></div>
-          <div className="grow"><Link to={`/inmueble/${p.id}`}><b>{p.title}</b></Link>
-            <span className="muted">{TYPE[p.type]} · {money(p.price_month)}/mes · {p.views} vistas · {p.photos.length} fotos</span>
-            {p.status === 'rejected' && p.reject_reason && <span className="note" style={{ color: '#B42318' }}>Motivo: {p.reject_reason}. Corrige y guarda para volver a revisión.</span>}
-            {p.status === 'pending' && <span className="note">El equipo la revisará pronto. Te recomendamos subir al menos 3 fotos.</span>}
-          </div>
-          <span className={`status s-${p.status}`}>{STATUS[p.status]}</span>
-          <div className="acts">
-            <Link className="btn sm ghost" to={`/propietario/editar/${p.id}`}>Editar</Link>
-            {p.status === 'published' && <button className="btn sm ghost" type="button" onClick={() => status(p, 'paused')}>Pausar</button>}
-            {p.status === 'published' && <button className="btn sm ghost" type="button" onClick={() => status(p, 'rented')}>Ya se alquiló</button>}
-            {(p.status === 'paused' || p.status === 'rented') && <button className="btn sm" type="button" onClick={() => status(p, 'published')}>Volver a publicar</button>}
-            <button className="btn sm danger" type="button" onClick={() => del(p)}>Eliminar</button>
-          </div>
+      <div className="ohead">
+        <div>
+          <span className="kicker"><Icon n="home" s={14} />Panel del propietario</span>
+          <h1>{user?.role === 'admin' ? 'Inmuebles (vista propietario)' : 'Mis inmuebles'}</h1>
+          <p className="muted">Administra tus anuncios, revisa en qué estado están y mantenlos al día.</p>
         </div>
-      ))}
+        <Link className="btn terra" to="/propietario/publicar"><Icon n="plus" />Publicar un lugar</Link>
+      </div>
+
+      {all.length > 0 && <div className="ostats">
+        <div className="ostat"><i style={{ background: 'var(--tint-teal)', color: '#1D6E64' }}><Icon n="check" /></i><div><span>Publicados</span><b>{count('published')}</b></div></div>
+        <div className="ostat"><i style={{ background: 'var(--tint-sun)', color: '#7A5300' }}><Icon n="bell" /></i><div><span>En revisión</span><b>{count('pending')}</b></div></div>
+        <div className="ostat"><i style={{ background: 'var(--tint-lila)', color: '#5B44A8' }}><Icon n="eye" /></i><div><span>Vistas totales</span><b>{all.reduce((a, p) => a + (p.views || 0), 0)}</b></div></div>
+        <div className="ostat"><i style={{ background: 'var(--tint-navy)', color: 'var(--navy)' }}><Icon n="key" /></i><div><span>Alquilados</span><b>{count('rented')}</b></div></div>
+      </div>}
+
+      {items && items.length === 0 && <div className="onboard">
+        <div className="obtxt">
+          <span className="obicon"><Icon n="home" s={30} /></span>
+          <h2>Publica tu primer lugar</h2>
+          <p>Los estudiantes buscan cuarto en el mapa, cerca de su universidad. Tu anuncio queda listo en unos 3 minutos y el equipo de Micueva lo revisa antes de mostrarlo.</p>
+          <Link className="btn terra" to="/propietario/publicar"><Icon n="plus" />Publicar mi primer cuarto</Link>
+        </div>
+        <ol className="obsteps">
+          <li><span>1</span><div><b>Datos y precio</b><small>Título, tipo, precio mensual y tu WhatsApp.</small></div></li>
+          <li><span>2</span><div><b>Ubicación</b><small>Marca el lugar en el mapa. El estudiante solo ve la zona.</small></div></li>
+          <li><span>3</span><div><b>Servicios</b><small>Internet, agua, garaje, mascotas y comodidades.</small></div></li>
+          <li><span>4</span><div><b>Fotos</b><small>Sube hasta 10. Con 3 o más recibes más consultas.</small></div></li>
+        </ol>
+      </div>}
+
+      {all.length > 0 && <div className="ofilters">
+        {FILTERS.filter(([k]) => k === 'all' || count(k) > 0).map(([k, v]) => <button key={k} type="button" aria-pressed={flt === k} onClick={() => setFlt(k)}>{v}<span>{count(k)}</span></button>)}
+      </div>}
+
+      {all.length > 0 && <div className="olist">
+        {shown.map(p => (
+          <article className="ocard" key={p.id}>
+            <Link className="ph" to={`/inmueble/${p.id}`}>
+              <Cover p={p} />
+              <span className={`status s-${p.status}`}>{STATUS[p.status]}</span>
+              <span className="ptag">{money(p.price_month)}<small>/mes</small></span>
+            </Link>
+            <div className="obody">
+              <span className="otype">{TYPE[p.type]}</span>
+              <Link to={`/inmueble/${p.id}`}><h3>{p.title}</h3></Link>
+              <span className="oaddr"><Icon n="pin" s={15} />{[p.address, p.city].filter(Boolean).join(', ')}</span>
+              <div className="ometa">
+                <span><Icon n="eye" s={15} />{p.views || 0} vistas</span>
+                <span><Icon n="camera" s={15} />{p.photos.length} {p.photos.length === 1 ? 'foto' : 'fotos'}</span>
+              </div>
+              {p.status === 'rejected' && p.reject_reason && <span className="onote bad">Motivo: {p.reject_reason}. Corrige y guarda para volver a revisión.</span>}
+              {p.status === 'pending' && <span className="onote">El equipo la revisará pronto.{p.photos.length < 3 ? ' Sube al menos 3 fotos para que se vea mejor.' : ''}</span>}
+              {p.status === 'published' && p.photos.length < 3 && <span className="onote">Tip: los anuncios con 3 fotos o más reciben más consultas.</span>}
+            </div>
+            <div className="ofoot">
+              <Link className="btn sm ghost" to={`/propietario/editar/${p.id}`}>Editar</Link>
+              {p.status === 'published' && <button className="btn sm ghost" type="button" onClick={() => status(p, 'paused')}>Pausar</button>}
+              {p.status === 'published' && <button className="btn sm ghost" type="button" onClick={() => status(p, 'rented')}>Ya se alquiló</button>}
+              {(p.status === 'paused' || p.status === 'rented') && <button className="btn sm" type="button" onClick={() => status(p, 'published')}>Volver a publicar</button>}
+              <button className="btn sm danger icon" type="button" title="Eliminar" aria-label="Eliminar" onClick={() => del(p)}><Icon n="x" s={16} /></button>
+            </div>
+          </article>
+        ))}
+      </div>}
     </div>
   );
 }
@@ -55,6 +100,19 @@ type Form = {
   amenities: number[]; transport: Transport[];
 };
 const STEPS = ['Datos', 'Ubicación', 'Detalles', 'Fotos'];
+const STEP_HINT = ['Título, precio y contacto', 'Dónde está el lugar', 'Servicios y comodidades', 'Imágenes del lugar'];
+const STEP_SUB = [
+  'Cuéntanos lo básico: qué ofreces, cuánto cuesta y cómo te contactan.',
+  'Marca el lugar en el mapa. Los estudiantes solo verán una zona aproximada.',
+  'Lo que incluye el lugar. Son los filtros que usan los estudiantes para buscar.',
+  'Las fotos son lo primero que miran. Sube buenas fotos con luz natural.',
+];
+const TIPS = [
+  'Un buen título dice el tipo de lugar y una referencia cercana, por ejemplo: "Cuarto amoblado a 5 cuadras de la UMSS".',
+  'Usa la capa "Satélite" para encontrar tu casa. Puedes arrastrar el pin hasta el lugar exacto.',
+  'Marca con honestidad el internet, el agua y el garaje: evita consultas que no terminan en alquiler.',
+  'Pon como portada la foto más luminosa del cuarto. Con 3 fotos o más recibes más consultas.',
+];
 
 function PinPicker({ pos, setPos }: { pos: [number, number] | null; setPos: (p: [number, number]) => void }) {
   useMapEvents({ click: e => setPos([e.latlng.lat, e.latlng.lng]) });
@@ -148,18 +206,32 @@ export function Publicar() {
   );
 
   return (
-    <div className="page">
+    <div className="page pub">
       <Link className="back" to="/propietario"><Icon n="left" s={16} />Mis inmuebles</Link>
-      <h1>{id ? 'Editar inmueble' : 'Publicar un lugar'}</h1>
-      <ol className="steps">{STEPS.map((s, i) => <li key={s} className={i <= step ? 'on' : ''} onClick={() => (i < 3 || pid) && setStep(i)} style={{ cursor: 'pointer' }}><i />{i + 1}. {s}</li>)}</ol>
+      <div className="pubhead">
+        <span className="kicker">Paso {step + 1} de {STEPS.length}</span>
+        <h1>{id ? 'Editar inmueble' : 'Publicar un lugar'}</h1>
+        <p className="muted">{STEP_SUB[step]}</p>
+      </div>
+      <ol className="stepper">{STEPS.map((s, i) => {
+        const can = i < 3 || !!pid;
+        return <li key={s} className={i < step ? 'done' : i === step ? 'cur' : ''}>
+          <button type="button" disabled={!can} onClick={() => can && setStep(i)}>
+            <span className="num">{i < step ? <Icon n="check" s={16} w={2.6} /> : i + 1}</span>
+            <span className="lbl"><b>{s}</b><small>{STEP_HINT[i]}</small></span>
+          </button>
+        </li>;
+      })}</ol>
+      <div className="pubgrid">
+      <div className="pubcard">
       <div className="form">
         {step === 0 && <>
           <label className="f">Título del anuncio<small>Ej.: Cuarto amoblado a 5 cuadras de la UMSS</small><input className="in" maxLength={140} value={f.title} onChange={e => set({ title: e.target.value })} /></label>
           <div className="grid2">
             <label className="f">Tipo<select value={f.type} onChange={e => set({ type: e.target.value as any })}>{Object.entries(TYPE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-            <label className="f">Precio mensual (Bs)<input className="in" inputMode="numeric" value={f.price_month} onChange={e => set({ price_month: e.target.value.replace(/\D/g, '') })} /></label>
-            <label className="f">Garantía (Bs, opcional)<input className="in" inputMode="numeric" value={f.deposit} onChange={e => set({ deposit: e.target.value.replace(/\D/g, '') })} /></label>
-            <label className="f">WhatsApp de contacto<small>Con código de país: 591…</small><input className="in" inputMode="tel" value={f.whatsapp} onChange={e => set({ whatsapp: e.target.value })} /></label>
+            <label className="f">Precio mensual<span className="affix"><i>Bs</i><input className="in" inputMode="numeric" placeholder="800" value={f.price_month} onChange={e => set({ price_month: e.target.value.replace(/\D/g, '') })} /></span></label>
+            <label className="f"><span>Garantía <small>(opcional)</small></span><span className="affix"><i>Bs</i><input className="in" inputMode="numeric" value={f.deposit} onChange={e => set({ deposit: e.target.value.replace(/\D/g, '') })} /></span></label>
+            <label className="f">WhatsApp de contacto<small>Con código de país: 591…</small><span className="affix wa"><i><WaIcon s={18} /></i><input className="in" inputMode="tel" value={f.whatsapp} onChange={e => set({ whatsapp: e.target.value })} /></span></label>
           </div>
           <label className="f">Descripción<textarea className="in" maxLength={3000} value={f.description} onChange={e => set({ description: e.target.value })} placeholder="Cuenta cómo es el lugar, qué incluye y qué hay cerca." /></label>
         </>}
@@ -168,7 +240,7 @@ export function Publicar() {
             <label className="f">Ciudad<select value={f.city} onChange={e => set({ city: e.target.value })}>{[...new Set([...unis.map(u => u.city), f.city])].map(c => <option key={c}>{c}</option>)}</select></label>
             <label className="f">Dirección o zona<input className="in" maxLength={200} value={f.address} onChange={e => set({ address: e.target.value })} placeholder="Calle, número, zona" /></label>
           </div>
-          <p className="note" style={{ margin: 0 }}>Toca el mapa para marcar el lugar y arrastra el pin para ajustarlo. Usa la capa “Satélite” para ubicar tu casa. Los estudiantes solo verán una zona aproximada.</p>
+          <p className="hint"><Icon n="pin" s={16} />Toca el mapa para marcar el lugar y arrastra el pin para ajustarlo. {f.lat != null ? <b>Ubicación marcada ✓</b> : <b>Aún no marcaste el lugar.</b>}</p>
           <div className="pinmap" style={{ height: 420 }}>
             <MapContainer center={center} zoom={f.lat != null ? 17 : 14} style={{ height: '100%' }}>
               <BaseLayers /><PinPicker pos={f.lat != null && f.lng != null ? [f.lat, f.lng] : null} setPos={([lat, lng]) => set({ lat, lng })} />
@@ -177,7 +249,7 @@ export function Publicar() {
           <button className="btn ghost" type="button" style={{ alignSelf: 'flex-start' }} onClick={() => navigator.geolocation?.getCurrentPosition(p => set({ lat: p.coords.latitude, lng: p.coords.longitude }), () => toast('No pudimos obtener tu ubicación.'))}><Icon n="pin" />Estoy en el lugar: usar mi ubicación</button>
         </>}
         {step === 2 && <>
-          <h3>Servicios y condiciones</h3>
+          <h3 className="fsec"><Icon n="shield" s={18} />Servicios y condiciones</h3>
           <div className="toggles">
             {tg('pets_allowed', 'Acepta mascotas', 'paw', FC.pets)}{tg('furnished', 'Amoblado', 'sofa', FC.furnished)}{tg('private_bathroom', 'Baño privado', 'bath', FC.bathroom)}
           </div>
@@ -188,9 +260,9 @@ export function Publicar() {
             <label className="f">Para<select value={f.gender_policy} onChange={e => set({ gender_policy: e.target.value as any })}><option value="any">Mixto</option><option value="women">Solo mujeres</option><option value="men">Solo varones</option></select></label>
             <label className="f">Contrato mínimo (meses)<input className="in" type="number" min={1} max={60} value={f.min_months} onChange={e => set({ min_months: Number(e.target.value) || 1 })} /></label>
           </div>
-          <h3>Comodidades</h3>
+          <h3 className="fsec"><Icon n="sofa" s={18} />Comodidades</h3>
           <div className="seg">{ams.map(a => <button key={a.id} type="button" aria-pressed={f.amenities.includes(a.id)} onClick={() => set({ amenities: f.amenities.includes(a.id) ? f.amenities.filter(x => x !== a.id) : [...f.amenities, a.id] })}>{a.name}</button>)}</div>
-          <h3>Transporte cercano</h3>
+          <h3 className="fsec"><Icon n="bus" s={18} />Transporte cercano</h3>
           {f.transport.map((t, i) => (
             <div className="grid2" key={i} style={{ alignItems: 'end' }}>
               <label className="f">Tipo<select value={t.kind} onChange={e => set({ transport: f.transport.map((x, j) => j === i ? { ...x, kind: e.target.value as any } : x) })}>{Object.entries(TRANSPORT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
@@ -216,13 +288,35 @@ export function Publicar() {
           </>}
         </>}
         {err && <div className="err">{err}</div>}
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {step > 0 && step < 3 && <button className="btn ghost" type="button" onClick={() => setStep(step - 1)}>Atrás</button>}
-          {step < 2 && <button className="btn" type="button" onClick={next}>Siguiente</button>}
+      </div>
+        <div className="pubacts">
+          {step > 0 && step < 3 && <button className="btn ghost" type="button" onClick={() => setStep(step - 1)}><Icon n="left" s={16} />Atrás</button>}
+          <span style={{ flex: 1 }} />
+          {step < 2 && pid && <button className="btn ghost" type="button" disabled={busy} onClick={save}>Guardar cambios</button>}
+          {step < 2 && <button className="btn" type="button" onClick={next}>Siguiente<Icon n="right" s={16} /></button>}
           {step === 2 && <button className="btn terra" type="button" disabled={busy} onClick={save}>{busy ? 'Guardando…' : pid ? 'Guardar cambios' : 'Guardar y subir fotos'}</button>}
-          {step < 2 && pid && <button className="btn terra" type="button" disabled={busy} onClick={save}>Guardar cambios</button>}
-          {step === 3 && <button className="btn" type="button" onClick={() => nav('/propietario')}>Terminar</button>}
+          {step === 3 && <button className="btn" type="button" onClick={() => nav('/propietario')}>Terminar<Icon n="check" s={16} /></button>}
         </div>
+      </div>
+      <aside className="pubside">
+        <span className="kicker">Vista previa</span>
+        <div className="card preview">
+          <div className="ph">{photos[0] ? <img src={photos[0].url} alt="" /> : <NoPhoto />}
+            {Number(f.price_month) > 0 && <span className="ptag">{money(f.price_month)}<small>/mes</small></span>}</div>
+          <div className="cbody">
+            <h3>{f.title.trim() || 'El título de tu anuncio'}</h3>
+            <div className="meta"><span><Icon n="home" s={15} />{TYPE[f.type]}</span><span><Icon n="pin" s={15} />{f.address.trim() || f.city}</span></div>
+            <div className="tags">
+              {f.garage !== 'none' && <span className="tag"><Icon n="car" s={15} />Garaje</span>}
+              {f.pets_allowed && <span className="tag"><Icon n="paw" s={15} />Mascotas</span>}
+              {f.internet !== 'none' && <span className="tag"><Icon n="wifi" s={15} />Internet</span>}
+              {f.furnished && <span className="tag"><Icon n="sofa" s={15} />Amoblado</span>}
+              {f.private_bathroom && <span className="tag"><Icon n="bath" s={15} />Baño privado</span>}
+            </div>
+          </div>
+        </div>
+        <div className="tipbox"><b><Icon n="bolt" s={16} />Consejo</b><p>{TIPS[step]}</p></div>
+      </aside>
       </div>
     </div>
   );
