@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import L from 'leaflet';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { LayersControl, MapContainer, Marker, TileLayer, useMap, useMapEvents, Circle } from 'react-leaflet';
 import type { Property, University } from './api';
 import { money } from './ui';
@@ -70,7 +70,7 @@ function ClickPin({ pos, setPos, label }: { pos: [number, number] | null; setPos
     eventHandlers={{ dragend: e => { const ll = (e.target as L.Marker).getLatLng(); setPos([ll.lat, ll.lng]); } }} /> : null;
 }
 
-function FlyTo({ to }: { to: { p: [number, number]; n: number } | null }) {
+export function FlyTo({ to }: { to: { p: [number, number]; n: number } | null }) {
   const map = useMap();
   useEffect(() => { if (to) map.flyTo(to.p, 17, { duration: .6 }); }, [to?.n]); // eslint-disable-line
   return null;
@@ -106,5 +106,67 @@ export function LocationPicker({ pos, setPos, center, label = 'Aquí', hint, hei
       </MapContainer>
     </div>
     <div className="coords">{pos ? <>Ubicación elegida: <b>{pos[0].toFixed(6)}, {pos[1].toFixed(6)}</b></> : 'Todavía no marcaste un punto.'}</div>
+  </div>;
+}
+
+/* ---------- Buscador de zonas / direcciones con sugerencias (OpenStreetMap Nominatim) ---------- */
+export type Place = { name: string; detail: string; p: [number, number]; kind: string };
+const short = (r: any): Place => {
+  const a = r.address || {};
+  const name = r.name || a.road || a.neighbourhood || a.suburb || r.display_name.split(',')[0];
+  const parts = [a.road !== name ? a.road : '', a.neighbourhood, a.suburb, a.city || a.town || a.village].filter((x, i, arr) => x && x !== name && arr.indexOf(x) === i);
+  return { name, detail: parts.join(', ') || r.display_name.split(',').slice(1, 3).join(','), p: [Number(r.lat), Number(r.lon)], kind: r.addresstype || r.type || '' };
+};
+const KIND_ES: Record<string, string> = { road: 'Calle', suburb: 'Zona', neighbourhood: 'Barrio', quarter: 'Barrio', university: 'Universidad', school: 'Colegio', city: 'Ciudad', town: 'Pueblo', village: 'Localidad', amenity: 'Lugar', building: 'Edificio', square: 'Plaza', park: 'Parque', hospital: 'Hospital', mall: 'Centro comercial', marketplace: 'Mercado' };
+
+export function PlaceSearch({ near, city, onPick, placeholder = 'Busca una zona, barrio, calle o lugar conocido' }: {
+  near: [number, number]; city?: string; onPick: (pl: Place) => void; placeholder?: string;
+}) {
+  const [q, setQ] = useState('');
+  const [res, setRes] = useState<Place[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const seq = useRef(0);
+  const picked = useRef('');
+  const box = useRef<HTMLDivElement>(null);
+  const run = async (text: string) => {
+    const t = text.trim(); if (t.length < 3) { setRes(null); return; }
+    const n = ++seq.current; setBusy(true);
+    const d = 0.25, vb = `${near[1] - d},${near[0] + d},${near[1] + d},${near[0] - d}`;
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=6&countrycodes=bo&accept-language=es&viewbox=${vb}&q=${encodeURIComponent(t + (city && !t.toLowerCase().includes(city.toLowerCase()) ? ', ' + city : ''))}`;
+      let r = await fetch(url).then(r => r.json());
+      if (!r.length) r = await fetch(url.replace(encodeURIComponent(', ' + city), '')).then(r => r.json());
+      if (n === seq.current) { setRes(r.map(short)); setHi(0); setOpen(true); }
+    } catch { if (n === seq.current) setRes([]); } finally { if (n === seq.current) setBusy(false); }
+  };
+  useEffect(() => { if (q === picked.current) return; const t = setTimeout(() => run(q), 650); return () => clearTimeout(t); }, [q]); // eslint-disable-line
+  useEffect(() => {
+    const f = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('mousedown', f); return () => document.removeEventListener('mousedown', f);
+  }, []);
+  const pick = (pl: Place) => { onPick(pl); picked.current = pl.name; seq.current++; setBusy(false); setQ(pl.name); setOpen(false); };
+  return <div className="psearch" ref={box}>
+    <div className="psin">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z M20 20l-4-4" /></svg>
+      <input className="in" role="combobox" aria-expanded={open} aria-autocomplete="list" placeholder={placeholder} value={q}
+        onChange={e => { setQ(e.target.value); setOpen(true); }} onFocus={e => { if (res) setOpen(true); if (window.innerWidth < 900) { const el = e.currentTarget; setTimeout(() => el.scrollIntoView({ block: 'start', behavior: 'smooth' }), 250); } }}
+        onKeyDown={e => {
+          if (e.key === 'ArrowDown') { e.preventDefault(); setHi(h => Math.min(h + 1, (res?.length || 1) - 1)); }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(h => Math.max(h - 1, 0)); }
+          else if (e.key === 'Enter') { e.preventDefault(); if (res?.[hi]) pick(res[hi]); else run(q); }
+          else if (e.key === 'Escape') setOpen(false);
+        }} />
+      {busy ? <span className="psspin" aria-label="Buscando" /> : q && <button type="button" className="psx" aria-label="Borrar" onClick={() => { setQ(''); setRes(null); }}>×</button>}
+    </div>
+    {open && q.trim().length >= 3 && res && <ul className="psres" role="listbox">
+      {res.length === 0 && !busy && <li className="psnone">No encontramos “{q}”. Prueba con otro nombre o marca el lugar tocando el mapa.</li>}
+      {res.map((pl, i) => <li key={i} role="option" aria-selected={i === hi} onMouseEnter={() => setHi(i)} onMouseDown={e => { e.preventDefault(); pick(pl); }}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" /></svg>
+        <span><b>{pl.name}</b><small>{pl.detail}</small></span>{KIND_ES[pl.kind] && <em>{KIND_ES[pl.kind]}</em>}
+      </li>)}
+      <li className="psattr">Datos © OpenStreetMap</li>
+    </ul>}
   </div>;
 }

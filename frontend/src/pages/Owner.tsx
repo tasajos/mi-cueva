@@ -4,7 +4,7 @@ import L from 'leaflet';
 import { MapContainer, Marker, useMapEvents } from 'react-leaflet';
 import { api, type Amenity, type Photo, type Property, type Transport, type University } from '../api';
 import { useAuth } from '../auth';
-import { BaseLayers } from '../MapView';
+import { BaseLayers, FlyTo, PlaceSearch } from '../MapView';
 import { Cover, Empty, FC, NoPhoto, GARAGE, Icon, STATUS, TRANSPORT, TYPE, WaIcon, money, toast, b, toastError, confirmDialog } from '../ui';
 
 /* ================= Mis inmuebles ================= */
@@ -142,6 +142,7 @@ export function Publicar() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const [fly, setFly] = useState<{ p: [number, number]; n: number } | null>(null);
   const [f, setF] = useState<Form>({
     title: '', description: '', type: 'room', price_month: '', deposit: '', address: '', city: 'Cochabamba', lat: null, lng: null,
     whatsapp: user?.whatsapp || '', garage: 'none', pets_allowed: false, internet: 'shared', water: 'shared', furnished: false, private_bathroom: false,
@@ -240,10 +241,14 @@ export function Publicar() {
             <label className="f">Ciudad<select value={f.city} onChange={e => set({ city: e.target.value })}>{[...new Set([...unis.map(u => u.city), f.city])].map(c => <option key={c}>{c}</option>)}</select></label>
             <label className="f">Dirección o zona<input className="in" maxLength={200} value={f.address} onChange={e => set({ address: e.target.value })} placeholder="Calle, número, zona" /></label>
           </div>
+          <div className="f"><span style={{ fontWeight: 600, fontSize: 14 }}>Buscar en el mapa</span>
+            <PlaceSearch near={center} city={f.city} onPick={pl => { set({ lat: pl.p[0], lng: pl.p[1], ...(f.address.trim() ? {} : { address: [pl.name, pl.detail.split(',')[0]].filter(Boolean).join(', ') }) }); setFly({ p: pl.p, n: Date.now() }); }} />
+            <small className="note">Escribe el barrio, la calle o un lugar conocido (ej.: “Los Cedros”, “Plaza Colón”, “UMSS”). Luego ajusta el pin arrastrándolo.</small>
+          </div>
           <p className="hint"><Icon n="pin" s={16} />Toca el mapa para marcar el lugar y arrastra el pin para ajustarlo. {f.lat != null ? <b>Ubicación marcada ✓</b> : <b>Aún no marcaste el lugar.</b>}</p>
           <div className="pinmap" style={{ height: 420 }}>
             <MapContainer center={center} zoom={f.lat != null ? 17 : 14} style={{ height: '100%' }}>
-              <BaseLayers /><PinPicker pos={f.lat != null && f.lng != null ? [f.lat, f.lng] : null} setPos={([lat, lng]) => set({ lat, lng })} />
+              <BaseLayers /><FlyTo to={fly} /><PinPicker pos={f.lat != null && f.lng != null ? [f.lat, f.lng] : null} setPos={([lat, lng]) => set({ lat, lng })} />
             </MapContainer>
           </div>
           <button className="btn ghost" type="button" style={{ alignSelf: 'flex-start' }} onClick={() => navigator.geolocation?.getCurrentPosition(p => set({ lat: p.coords.latitude, lng: p.coords.longitude }), () => toast('No pudimos obtener tu ubicación.'))}><Icon n="pin" />Estoy en el lugar: usar mi ubicación</button>
