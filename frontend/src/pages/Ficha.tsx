@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useParams } from 'react-router-dom';
-import { MapContainer, Marker, Circle } from 'react-leaflet';
 import { api, type Property } from '../api';
 import { useAuth } from '../auth';
-import { BaseLayers, pinIcon } from '../MapView';
+import { NearbyMap } from '../Nearby';
 import { useFavorites } from './Home';
 import { Cover, FC, GARAGE, GENDER, INTERNET, Icon, STATUS, TRANSPORT, TYPE, WATER, WaIcon, availableFrom, b, costSummary, dist, money, needsConfirm, toast, walk, toastError } from '../ui';
 import { SelectToggle } from '../inquiry';
-import { CompareToggle } from '../compare';
+import { CompareSection } from '../CompareTable';
 import { LineasCerca } from './Transporte';
 
 const REASONS: [string, string][] = [
@@ -142,14 +141,8 @@ export default function Ficha() {
           </div>
           {cs.missing.length > 0 && <p className="note" style={{ margin: 0 }}>El total no incluye {cs.missing.join(', ')}: el propietario no lo informó, pregúntale.</p>}
           {p.rules && <div className="box"><b>Reglas de la casa</b><p style={{ margin: '8px 0 0', whiteSpace: 'pre-line' }}>{p.rules}</p></div>}
-          <h2 style={{ fontSize: 19 }}>Ubicación aproximada</h2>
-          <div className="pinmap">
-            <MapContainer center={[p.public_lat, p.public_lng]} zoom={15} scrollWheelZoom={false} style={{ height: '100%' }}>
-              <BaseLayers />
-              <Circle center={[p.public_lat, p.public_lng]} radius={250} pathOptions={{ color: '#E4572E', fillOpacity: .12 }} />
-              <Marker position={[p.public_lat, p.public_lng]} icon={pinIcon(money(p.price_month))} />
-            </MapContainer>
-          </div>
+          <h2 style={{ fontSize: 19 }}>Ubicación aproximada y lugares cercanos</h2>
+          <NearbyMap lat={p.public_lat} lng={p.public_lng} label={money(p.price_month)} />
           <p className="note">Por seguridad mostramos una zona aproximada. El propietario te dará la dirección exacta por WhatsApp.</p>
         </div>
         <aside className="side">
@@ -157,7 +150,7 @@ export default function Ficha() {
           <div className="owner"><span className="av">{(p.owner_name || 'P')[0]}</span><div><b>{p.owner_name || 'Propietario'}</b><div className="note">Propietario · responde por WhatsApp</div></div></div>
           {published && <button className="btn wa" type="button" onClick={contact}><WaIcon />Escribir por WhatsApp</button>}
           {published && <SelectToggle p={p} big />}
-          {published && <CompareToggle p={p} big />}
+          {published && <a className="seltog cmp big" href="#comparar" onClick={e => { e.preventDefault(); document.getElementById('comparar')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}><Icon n="cols" s={15} />Comparar con otros</a>}
           <div style={{ display: 'flex', gap: 8 }}>
             {user?.role !== 'owner' && user?.role !== 'admin' && <button className="btn ghost" style={{ flex: 1 }} type="button" onClick={() => toggle(p)} aria-pressed={favs.has(p.id)}><Icon n="heart" />{favs.has(p.id) ? 'Guardado' : 'Guardar'}</button>}
             <button className="btn ghost" style={{ flex: 1 }} type="button" onClick={share}>Compartir</button>
@@ -166,6 +159,7 @@ export default function Ficha() {
           {published && !mine && <button className="reportlink" type="button" onClick={() => setRep(true)}><Icon n="flag" s={15} />Reportar este anuncio</button>}
         </aside>
       </div>
+      {published && <CompareSection p={p} />}
       {published && <div className="waBar"><div><b>{money(p.price_month)}</b><div className="note">/mes</div></div><button className="btn wa" type="button" onClick={contact}><WaIcon />WhatsApp</button></div>}
       {lb != null && photos.length > 0 && <Visor photos={photos} i={lb} setI={setLb} title={p.title} />}
       {rep && <Reportar id={p.id} onClose={() => setRep(false)} />}

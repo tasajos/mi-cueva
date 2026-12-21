@@ -804,3 +804,53 @@ table.t.cmp .no{color:var(--mute)}
 .lrow.drop .new{color:#1D6E64;font-size:17px}
 /* En móvil el menú superior se oculta: el chip pasa a empujar el botón de usuario a la derecha */
 @media (max-width:900px){.cmpchip{margin-left:auto;padding:0 4px 0 10px;font-size:13px}.cmpchip + .menu,.cmpchip + .who{margin-left:0}}
+
+/* ---- Lugares cercanos en el mapa de la ficha ---- */
+.nearby{display:flex;flex-direction:column;gap:12px}
+.nchips{display:flex;flex-wrap:wrap;gap:8px}
+.nchip{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--mute);font:600 14px Inter,sans-serif;transition:background .15s,color .15s,border-color .15s}
+.nchip b{font-size:12px;min-width:20px;padding:2px 6px;border-radius:999px;background:var(--soft);color:var(--mute)}
+.nchip[aria-pressed="true"]{background:color-mix(in srgb,var(--c) 10%,#fff);border-color:var(--c);color:var(--ink)}
+.nchip[aria-pressed="true"] b{background:var(--c);color:#fff}
+.nchip:disabled{opacity:.5;cursor:default}
+.poi{display:grid;place-items:center;width:32px;height:32px;margin:-16px 0 0 -16px;border-radius:50%;background:#fff;border:2.5px solid var(--c);font-size:16px;line-height:1;box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 28%,transparent),0 4px 10px -3px rgba(17,24,39,.5);transition:transform .15s var(--ease)}
+.poi.hot,.leaflet-marker-icon:hover .poi{transform:scale(1.3);background:var(--c)}
+.ncols{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.ncols h3{display:flex;align-items:center;gap:7px;margin:0 0 6px;font-size:15px;color:var(--c)}
+.ncols ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.ncols li{display:flex;flex-direction:column;padding:6px 8px;border-radius:8px;border-left:3px solid transparent;font-size:14px}
+.ncols li.hot{background:color-mix(in srgb,var(--c) 9%,#fff);border-left-color:var(--c)}
+.ncols li em{font-style:normal;font-size:13px;color:var(--mute)}
+
+/* ---- Comparador dentro de la ficha ---- */
+.cmpsec{display:flex;flex-direction:column;gap:14px;margin-top:36px;padding-top:28px;border-top:1px solid var(--line);scroll-margin-top:84px}
+.cmphead{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
+.cmphead h2{font-size:22px;margin:0 0 4px}.cmphead p{margin:0}
+.cmphead .chk{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:#5B44A8;cursor:pointer}
+.cmpsec h3{margin:6px 0 0;font-size:15px;color:var(--mute);font-weight:600}
+table.t.cmp thead th.cur,table.t.cmp td.cur{background:#F4F0FC}
+table.t.cmp thead th.cur{box-shadow:inset 0 3px 0 #5B44A8}
+table.t.cmp td.best.cur{background:#DDF5EA}
+.curtag{display:inline-block!important;padding:3px 8px;border-radius:999px;background:#5B44A8;color:#fff;font-size:11px;font-weight:700}
+.cmpsug{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.sugc{display:grid;grid-template-columns:76px minmax(0,1fr);gap:4px 12px;align-items:center;text-align:left;padding:10px;border-radius:12px;border:1px solid var(--line);background:#fff;font:inherit;color:var(--ink);transition:border-color .15s,box-shadow .15s}
+.sugc:hover:not(:disabled){border-color:#5B44A8;box-shadow:var(--shadow-up)}
+.sugc:disabled{opacity:.5;cursor:default}
+.sugc .cph{grid-row:span 2;width:76px;aspect-ratio:1;border-radius:8px;overflow:hidden;background:var(--soft);display:block}
+.sugc .cph img{width:100%;height:100%;object-fit:cover}.sugc .cph .nophoto span{display:none}
+.sugt{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:14px}
+.sugt b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sugt em{font-style:normal;font-size:12px;font-weight:600;margin-left:8px;color:var(--mute)}
+.sugt em.less{color:#1D6E64}.sugt em.more{color:#B4531A}
+.sugadd{display:inline-flex;align-items:center;gap:5px;justify-self:start;height:28px;padding:0 10px;border-radius:999px;background:#F4F0FC;color:#5B44A8;font-size:13px;font-weight:600}
+a.seltog{text-decoration:none}
+.cmpsec table.t.cmp{table-layout:fixed}
+.cmpsec table.t.cmp thead th{vertical-align:bottom}
+.cmpsec table.t.cmp .cph{aspect-ratio:16/10;max-width:260px}
+
+/* ---- Quitar la selección de "Pedir información" ---- */
+.selbar .selx{flex:none;width:38px;height:38px;border:0;border-radius:10px;background:rgba(255,255,255,.1);color:#D1D5DB;display:grid;place-items:center;transition:background .15s,color .15s}
+.selbar .selx:hover{background:rgba(255,255,255,.2);color:#fff}
+.selclear{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:2px 0;color:var(--mute);font:600 13px Inter,sans-serif;text-decoration:underline}
+.selclear:hover{color:#B42318}
+.selbar .btn{flex:none;white-space:nowrap}

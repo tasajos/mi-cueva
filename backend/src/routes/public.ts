@@ -9,6 +9,7 @@ import { config } from '../config';
 import { DIST_SQL, REPORT_REASONS, TOTAL_SQL, enrich, publicProperty } from './common';
 import { driveActivo, fotoDrive } from '../drive';
 import { linesNear, lineShapes, plan, transitStats } from '../transit';
+import { placesNear } from '../places';
 
 export const publicRouter = Router();
 
@@ -184,3 +185,10 @@ publicRouter.get('/transit/lines/:id', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=86400');
   res.json(shapes);
 });
+
+// ---- Lugares cercanos (hospitales, supermercados, universidades) desde OpenStreetMap ----
+publicRouter.get('/places/near', ah(async (req, res) => {
+  const { lat, lng, r } = z.object({ lat: pt, lng: pg, r: z.coerce.number().min(300).max(3000).default(1500) }).parse(req.query);
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.json(await placesNear(lat, lng, r));
+}));

@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api, type Property } from './api';
 import { useAuth } from './auth';
 import { Icon, money, toast, toastError } from './ui';
@@ -46,13 +46,16 @@ export function SelectToggle({ p, big }: { p: Pick<Property, 'id' | 'title' | 'p
 export function SelectBar() {
   const { user } = useAuth();
   const nav = useNavigate();
+  const { pathname } = useLocation();
   const { sel, remove, clear } = useSelection();
   const [open, setOpen] = useState(false);
   const [msg, setMsg] = useState('Hola, me interesa su inmueble. ¿Sigue disponible? ¿Qué incluye el precio y cuándo podría visitarlo?');
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (!sel.length) setOpen(false); }, [sel.length]);
   useEffect(() => { const f = () => setOpen(true); openers.add(f); return () => { openers.delete(f); }; }, []);
-  if (!sel.length || (user && user.role !== 'student')) return null;
+  // En las pantallas de ingreso y registro la barra solo estorba
+  if (!sel.length || (user && user.role !== 'student') || pathname.startsWith('/ingresar')) return null;
+  const vaciar = () => { const n = sel.length; clear(); toast(n === 1 ? 'Quitamos el inmueble de tu consulta.' : `Quitamos los ${n} inmuebles de tu consulta.`); };
   const send = async () => {
     if (!user) { toast('Ingresa o crea tu cuenta de estudiante para enviar la consulta.'); nav('/ingresar?modo=registro&rol=student&volver=/mis-consultas'); return; }
     setBusy(true);
@@ -66,6 +69,7 @@ export function SelectBar() {
       <span className="cnt">{sel.length}</span>
       <span className="txt"><b>{sel.length === 1 ? '1 inmueble elegido' : `${sel.length} inmuebles elegidos`}</b><small>Puedes elegir hasta {MAX_SEL} y preguntar a todos a la vez</small></span>
       <button className="btn" type="button" onClick={() => setOpen(true)}><Icon n="chat" s={18} />Pedir información</button>
+      <button className="selx" type="button" aria-label="Quitar la selección" title="Quitar la selección" onClick={vaciar}><Icon n="x" s={18} /></button>
     </div>
     {open && <div className="dlgback" onClick={() => setOpen(false)}>
       <div className="dlg" role="dialog" aria-label="Pedir más información" onClick={e => e.stopPropagation()}>
@@ -73,6 +77,7 @@ export function SelectBar() {
         <p className="note">Cada propietario recibe tu mensaje y te responde en <b>Mis consultas</b>.</p>
         <ul className="sellist">{sel.map(s => <li key={s.id}><span>{s.title}</span><b>{money(s.price_month)}</b>
           <button type="button" aria-label={`Quitar ${s.title}`} onClick={() => remove(s.id)}><Icon n="x" s={16} /></button></li>)}</ul>
+        <button type="button" className="selclear" onClick={vaciar}><Icon n="x" s={14} />{sel.length === 1 ? 'Quitar y no consultar' : 'Quitar todos y no consultar'}</button>
         <label className="f">Tu consulta<textarea className="in" rows={4} maxLength={1000} value={msg} onChange={e => setMsg(e.target.value)} /></label>
         <button className="btn" type="button" disabled={busy || msg.trim().length < 5} onClick={send}><Icon n="send" s={18} />{busy ? 'Enviando…' : `Enviar a ${sel.length === 1 ? '1 propietario' : `${sel.length} propietarios`}`}</button>
       </div>
