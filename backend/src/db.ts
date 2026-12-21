@@ -7,6 +7,8 @@ export const pool = mysql.createPool({
   connectionLimit: 5,
   charset: 'utf8mb4',
   decimalNumbers: true,
+  // Las columnas DATE (p. ej. available_from) llegan como 'AAAA-MM-DD', sin corrimiento de zona horaria
+  dateStrings: ['DATE'],
 });
 
 export async function q<T = any>(sql: string, params: any[] = []): Promise<T[]> {

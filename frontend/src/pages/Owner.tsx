@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import L from 'leaflet';
 import { MapContainer, Marker, useMapEvents } from 'react-leaflet';
-import { api, type Amenity, type Photo, type Property, type Transport, type University } from '../api';
+import { api, type Amenity, type CostKey, type Photo, type Property, type Transport, type University } from '../api';
 import { useAuth } from '../auth';
 import { BaseLayers, FlyTo, PlaceSearch } from '../MapView';
-import { Cover, Empty, FC, NoPhoto, GARAGE, Icon, STATUS, TRANSPORT, TYPE, WaIcon, money, toast, b, toastError, confirmDialog } from '../ui';
+import { COSTS, CONFIRM_DAYS, Cover, EXPIRE_DAYS, Empty, FC, NoPhoto, GARAGE, Icon, STATUS, TRANSPORT, TYPE, WaIcon, availableFrom, daysSinceConfirm, money, needsConfirm, toast, b, toastError, confirmDialog } from '../ui';
 
 /* ================= Mis inmuebles ================= */
-const FILTERS: [string, string][] = [['all', 'Todos'], ['published', 'Publicados'], ['pending', 'En revisión'], ['paused', 'Pausados'], ['rented', 'Alquilados'], ['rejected', 'Rechazados']];
+const FILTERS: [string, string][] = [['all', 'Todos'], ['published', 'Publicados'], ['pending', 'En revisión'], ['paused', 'Pausados'], ['rented', 'Alquilados'], ['rejected', 'Rechazados'], ['blocked', 'Bloqueados']];
+/** Estados ya aprobados: editar datos sensibles o subir fotos los devuelve a revisión. */
+const LIVE = ['published', 'paused', 'rented'];
 
 export function MisInmuebles() {
   const { user } = useAuth();
@@ -17,10 +19,12 @@ export function MisInmuebles() {
   const load = () => api<Property[]>('/owner/properties').then(setItems).catch(e => toastError(e.message));
   useEffect(() => { load(); }, []);
   const status = async (p: Property, s: string) => { try { await api(`/owner/properties/${p.id}/status`, { method: 'PATCH', body: { status: s } }); load(); } catch (e: any) { toastError(e.message); } };
+  const confirmar = async (p: Property) => { try { await api(`/owner/properties/${p.id}/confirm`, { method: 'POST' }); toast('¡Gracias! Confirmaste que sigue disponible.'); load(); } catch (e: any) { toastError(e.message); } };
   const del = async (p: Property) => { if (!(await confirmDialog({ title: '¿Eliminar este inmueble?', message: `"${p.title}" se borrará con sus fotos. No se puede deshacer.`, ok: 'Eliminar', danger: true }))) return; await api(`/owner/properties/${p.id}`, { method: 'DELETE' }); toast('Eliminado'); load(); };
   const all = items || [];
   const count = (s: string) => s === 'all' ? all.length : all.filter(p => p.status === s).length;
   const shown = flt === 'all' ? all : all.filter(p => p.status === flt);
+  const stale = all.filter(needsConfirm).length;
   return (
     <div className="page">
       <div className="ohead">
@@ -54,6 +58,8 @@ export function MisInmuebles() {
         </ol>
       </div>}
 
+      {stale > 0 && <div className="alert warn"><b>{stale === 1 ? 'Un anuncio está por confirmar.' : `${stale} anuncios están por confirmar.`}</b> Toca <b>Sigue disponible</b> para que los estudiantes sepan que aún se alquila. Si pasan {EXPIRE_DAYS} días sin confirmar, el anuncio se pausa solo.</div>}
+
       {all.length > 0 && <div className="ofilters">
         {FILTERS.filter(([k]) => k === 'all' || count(k) > 0).map(([k, v]) => <button key={k} type="button" aria-pressed={flt === k} onClick={() => setFlt(k)}>{v}<span>{count(k)}</span></button>)}
       </div>}
@@ -73,13 +79,19 @@ export function MisInmuebles() {
               <div className="ometa">
                 <span><Icon n="eye" s={15} />{p.views || 0} vistas</span>
                 <span><Icon n="camera" s={15} />{p.photos.length} {p.photos.length === 1 ? 'foto' : 'fotos'}</span>
+                {availableFrom(p) && <span><Icon n="cal" s={15} />{availableFrom(p)}</span>}
               </div>
               {p.status === 'rejected' && p.reject_reason && <span className="onote bad">Motivo: {p.reject_reason}. Corrige y guarda para volver a revisión.</span>}
+              {p.status === 'blocked' && <span className="onote bad">Bloqueado por el equipo de Micueva{p.reject_reason ? `: ${p.reject_reason}` : ''}. No se muestra a los estudiantes. Escríbenos si crees que es un error.</span>}
+              {needsConfirm(p) && <span className="onote">Por confirmar: hace {daysSinceConfirm(p)} días que no confirmas que sigue disponible. Se pausará solo a los {EXPIRE_DAYS} días.</span>}
+              {p.status === 'paused' && daysSinceConfirm(p) >= EXPIRE_DAYS && <span className="onote">Si no lo pausaste tú, se pausó solo por no confirmar en {EXPIRE_DAYS} días. Toca <b>Volver a publicar</b> si sigue disponible.</span>}
+              {!p.public_zone && p.status !== 'blocked' && <span className="onote">Agrega la <b>zona o barrio</b> en Editar › Ubicación: es lo que ven los estudiantes en lugar de tu dirección.</span>}
               {p.status === 'pending' && <span className="onote">El equipo la revisará pronto.{p.photos.length < 3 ? ' Sube al menos 3 fotos para que se vea mejor.' : ''}</span>}
               {p.status === 'published' && p.photos.length < 3 && <span className="onote">Tip: los anuncios con 3 fotos o más reciben más consultas.</span>}
             </div>
             <div className="ofoot">
               <Link className="btn sm ghost" to={`/propietario/editar/${p.id}`}>Editar</Link>
+              {p.status === 'published' && <button className={`btn sm${needsConfirm(p) ? '' : ' ghost'}`} type="button" title={`Confirma cada ${CONFIRM_DAYS} días que el lugar aún se alquila`} onClick={() => confirmar(p)}><Icon n="check" s={15} />Sigue disponible</button>}
               {p.status === 'published' && <button className="btn sm ghost" type="button" onClick={() => status(p, 'paused')}>Pausar</button>}
               {p.status === 'published' && <button className="btn sm ghost" type="button" onClick={() => status(p, 'rented')}>Ya se alquiló</button>}
               {(p.status === 'paused' || p.status === 'rented') && <button className="btn sm" type="button" onClick={() => status(p, 'published')}>Volver a publicar</button>}
@@ -93,12 +105,33 @@ export function MisInmuebles() {
 }
 
 /* ================= Publicar / editar ================= */
+/** Gasto mensual en el formulario: '' = no informado, 'inc' = incluido en el precio, dígitos = monto aproximado. */
+type Cost = string;
 type Form = {
-  title: string; description: string; type: Property['type']; price_month: string; deposit: string; address: string; city: string;
+  title: string; description: string; type: Property['type']; price_month: string; deposit: string; address: string; public_zone: string; city: string;
   lat: number | null; lng: number | null; whatsapp: string; garage: Property['garage']; pets_allowed: boolean; internet: Property['internet'];
   water: Property['water']; furnished: boolean; private_bathroom: boolean; gender_policy: Property['gender_policy']; min_months: number; rules: string;
-  amenities: number[]; transport: Transport[];
+  amenities: number[]; transport: Transport[]; available_from: string;
+} & Record<CostKey, Cost>;
+const costIn = (v: number | null | undefined): Cost => v == null ? '' : Number(v) === 0 ? 'inc' : String(Math.round(Number(v)));
+const costOut = (c: Cost) => c === '' ? null : c === 'inc' ? 0 : Number(c);
+/** Lo que un estafador cambiaría: si cambia en un anuncio aprobado, vuelve a revisión (igual que en la API). */
+const sensitiveChanged = (a: Form, z: Form) => {
+  const t = (s: string) => s.trim();
+  const ll = (n: number | null) => n == null ? '' : n.toFixed(6);
+  return t(a.title) !== t(z.title) || t(a.description) !== t(z.description) || Number(a.price_month) !== Number(z.price_month)
+    || t(a.address) !== t(z.address) || t(a.public_zone) !== t(z.public_zone) || a.whatsapp.replace(/\D/g, '') !== z.whatsapp.replace(/\D/g, '')
+    || t(a.rules) !== t(z.rules) || ll(a.lat) !== ll(z.lat) || ll(a.lng) !== ll(z.lng);
 };
+
+function CostField({ label, value, onChange }: { label: string; value: Cost; onChange: (c: Cost) => void }) {
+  const inc = value === 'inc';
+  return <div className="f costf">
+    <span>{label}</span>
+    <span className="affix"><i>Bs</i><input className="in" inputMode="numeric" placeholder="No sé" disabled={inc} value={inc ? '' : value} onChange={e => onChange(e.target.value.replace(/\D/g, ''))} aria-label={`${label}: monto mensual aproximado`} /></span>
+    <label className="inc"><input type="checkbox" checked={inc} onChange={e => onChange(e.target.checked ? 'inc' : '')} />Incluido en el precio</label>
+  </div>;
+}
 const STEPS = ['Datos', 'Ubicación', 'Detalles', 'Fotos'];
 const STEP_HINT = ['Título, precio y contacto', 'Dónde está el lugar', 'Servicios y comodidades', 'Imágenes del lugar'];
 const STEP_SUB = [
@@ -144,19 +177,27 @@ export function Publicar() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [fly, setFly] = useState<{ p: [number, number]; n: number } | null>(null);
   const [f, setF] = useState<Form>({
-    title: '', description: '', type: 'room', price_month: '', deposit: '', address: '', city: 'Cochabamba', lat: null, lng: null,
+    title: '', description: '', type: 'room', price_month: '', deposit: '', address: '', public_zone: '', city: 'Cochabamba', lat: null, lng: null,
     whatsapp: user?.whatsapp || '', garage: 'none', pets_allowed: false, internet: 'shared', water: 'shared', furnished: false, private_bathroom: false,
-    gender_policy: 'any', min_months: 6, rules: '', amenities: [], transport: [],
+    gender_policy: 'any', min_months: 6, rules: '', amenities: [], transport: [], available_from: '',
+    cost_electricity: '', cost_water: '', cost_internet: '', cost_fees: '',
   });
+  // Lo guardado en la base (para avisar si un cambio devuelve el anuncio a revisión)
+  const [orig, setOrig] = useState<Form | null>(null);
+  const [st, setSt] = useState<{ status: Property['status']; reason?: string | null } | null>(null);
+  const isAdmin = user?.role === 'admin';
   const set = (p: Partial<Form>) => setF(x => ({ ...x, ...p }));
 
   useEffect(() => {
     api<University[]>('/universities').then(setUnis); api<Amenity[]>('/amenities').then(setAms);
     if (id) api<Property>(`/owner/properties/${id}`).then(p => {
-      setF({ title: p.title, description: p.description || '', type: p.type, price_month: String(Math.round(p.price_month)), deposit: p.deposit ? String(Math.round(p.deposit)) : '',
-        address: p.address, city: p.city, lat: Number(p.lat), lng: Number(p.lng), whatsapp: p.whatsapp || '', garage: p.garage, pets_allowed: b(p.pets_allowed),
+      const loaded: Form = { title: p.title, description: p.description || '', type: p.type, price_month: String(Math.round(p.price_month)), deposit: p.deposit ? String(Math.round(p.deposit)) : '',
+        address: p.address || '', public_zone: p.public_zone || '', city: p.city, lat: Number(p.lat), lng: Number(p.lng), whatsapp: p.whatsapp || '', garage: p.garage, pets_allowed: b(p.pets_allowed),
         internet: p.internet, water: p.water, furnished: b(p.furnished), private_bathroom: b(p.private_bathroom), gender_policy: p.gender_policy, min_months: p.min_months,
-        rules: p.rules || '', amenities: p.amenities.map(a => a.id), transport: p.transport.map(t => ({ kind: t.kind, name: t.name, distance_m: t.distance_m })) });
+        rules: p.rules || '', amenities: p.amenities.map(a => a.id), transport: p.transport.map(t => ({ kind: t.kind, name: t.name, distance_m: t.distance_m })),
+        available_from: p.available_from || '',
+        cost_electricity: costIn(p.cost_electricity), cost_water: costIn(p.cost_water), cost_internet: costIn(p.cost_internet), cost_fees: costIn(p.cost_fees) };
+      setF(loaded); setOrig(loaded); setSt({ status: p.status, reason: p.reject_reason });
       setPhotos(p.photos);
     }).catch(e => setErr(e.message));
   }, [id]);
@@ -170,7 +211,8 @@ export function Publicar() {
       if (f.whatsapp.replace(/\D/g, '').length < 8) return 'Indica tu WhatsApp con código de país (591…).';
     }
     if (s === 1) {
-      if (f.address.trim().length < 3) return 'Escribe la dirección o zona.';
+      if (f.public_zone.trim().length < 3) return 'Escribe la zona o barrio que verán los estudiantes.';
+      if (f.address.trim().length < 3) return 'Escribe la dirección exacta (solo la ve el equipo).';
       if (f.lat == null) return 'Marca en el mapa dónde está el inmueble (toca el mapa).';
     }
     return '';
@@ -179,12 +221,21 @@ export function Publicar() {
 
   const save = async () => {
     for (const s of [0, 1]) { const e = check(s); if (e) { setErr(e); setStep(s); return; } }
+    // Aviso antes de guardar: en un anuncio aprobado, cambiar contacto, textos, ubicación o precio lo devuelve a revisión
+    if (pid && orig && st && !isAdmin && LIVE.includes(st.status) && sensitiveChanged(orig, f)
+      && !(await confirmDialog({ title: 'Estos cambios pasan por revisión', message: 'Cambiaste el título, la descripción, el precio, la dirección, la zona, el WhatsApp o las reglas. El anuncio dejará de mostrarse hasta que el equipo de Micueva lo apruebe (suele ser rápido).', ok: 'Guardar y enviar a revisión' }))) return;
     setBusy(true); setErr('');
     const body = { ...f, price_month: Number(f.price_month), deposit: f.deposit ? Number(f.deposit) : null, description: f.description || null, rules: f.rules || null,
+      available_from: f.available_from || null,
+      cost_electricity: costOut(f.cost_electricity), cost_water: f.water === 'included' ? 0 : costOut(f.cost_water),
+      cost_internet: f.internet === 'none' ? null : costOut(f.cost_internet), cost_fees: costOut(f.cost_fees),
       transport: f.transport.filter(t => t.name.trim()).map(t => ({ ...t, distance_m: t.distance_m || null })) };
     try {
-      if (pid) { const r = await api<{ status: string }>(`/owner/properties/${pid}`, { method: 'PUT', body }); toast(r.status === 'pending' ? 'Guardado. Quedó en revisión.' : 'Cambios guardados'); }
-      else { const r = await api<{ id: number }>('/owner/properties', { body }); setPid(r.id); toast('¡Listo! Ahora sube las fotos.'); }
+      if (pid) {
+        const r = await api<{ status: Property['status'] }>(`/owner/properties/${pid}`, { method: 'PUT', body });
+        toast(r.status === 'pending' ? 'Guardado. Quedó en revisión.' : 'Cambios guardados');
+        setSt(s => ({ status: r.status, reason: r.status === 'pending' ? null : s?.reason })); setOrig(f);
+      } else { const r = await api<{ id: number }>('/owner/properties', { body }); setPid(r.id); setSt({ status: 'pending' }); setOrig(f); toast('¡Listo! Ahora sube las fotos.'); }
       setStep(3);
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -192,11 +243,16 @@ export function Publicar() {
   const upload = async (files: FileList | null) => {
     if (!files?.length || !pid) return;
     if (photos.length + files.length > 10) return toast('Máximo 10 fotos.');
+    const review = !isAdmin && !!st && LIVE.includes(st.status);
+    if (review && !(await confirmDialog({ title: 'Las fotos nuevas pasan por revisión', message: 'El anuncio dejará de mostrarse hasta que el equipo de Micueva revise las fotos nuevas.', ok: 'Subir fotos' }))) {
+      if (fileRef.current) fileRef.current.value = ''; return;
+    }
     setBusy(true);
     try {
       const fd = new FormData();
       for (const file of Array.from(files)) { const bl = await compress(file); fd.append('photos', bl, file.name.replace(/\.\w+$/, '') + '.jpg'); }
       setPhotos(await api<Photo[]>(`/owner/properties/${pid}/photos`, { form: fd }));
+      if (review) { setSt({ status: 'pending' }); toast('Fotos subidas. El anuncio quedó en revisión.'); }
     } catch (e: any) { toastError(e.message); } finally { setBusy(false); if (fileRef.current) fileRef.current.value = ''; }
   };
   const delPhoto = async (ph: Photo) => { await api(`/owner/photos/${ph.id}`, { method: 'DELETE' }); setPhotos(photos.filter(x => x.id !== ph.id)); };
@@ -214,6 +270,8 @@ export function Publicar() {
         <h1>{id ? 'Editar inmueble' : 'Publicar un lugar'}</h1>
         <p className="muted">{STEP_SUB[step]}</p>
       </div>
+      {st?.status === 'blocked' && <div className="err">Este anuncio fue <b>bloqueado por el equipo de Micueva</b>{st.reason ? `: ${st.reason}` : ''}. Puedes corregirlo, pero solo el equipo puede volver a publicarlo.</div>}
+      {st && LIVE.includes(st.status) && !isAdmin && <p className="note" style={{ margin: 0 }}><Icon n="shield" s={14} /> Anuncio aprobado: si cambias el título, la descripción, el precio, la ubicación, el WhatsApp, las reglas o subes fotos, vuelve a revisión.</p>}
       <ol className="stepper">{STEPS.map((s, i) => {
         const can = i < 3 || !!pid;
         return <li key={s} className={i < step ? 'done' : i === step ? 'cur' : ''}>
@@ -239,10 +297,14 @@ export function Publicar() {
         {step === 1 && <>
           <div className="grid2">
             <label className="f">Ciudad<select value={f.city} onChange={e => set({ city: e.target.value })}>{[...new Set([...unis.map(u => u.city), f.city])].map(c => <option key={c}>{c}</option>)}</select></label>
-            <label className="f">Dirección o zona<input className="in" maxLength={200} value={f.address} onChange={e => set({ address: e.target.value })} placeholder="Calle, número, zona" /></label>
+            <label className="f">Zona o barrio (público)<small>Es lo único que ven los estudiantes. Ej.: Queru Queru, cerca de la Plaza Colón</small><input className="in" maxLength={120} value={f.public_zone} onChange={e => set({ public_zone: e.target.value })} placeholder="Zona o barrio" /></label>
           </div>
+          <label className="f">Dirección exacta (privada)<small>No se publica: la ve solo el equipo de Micueva. Al estudiante se la das tú por WhatsApp.</small><input className="in" maxLength={200} value={f.address} onChange={e => set({ address: e.target.value })} placeholder="Calle, número" /></label>
           <div className="f"><span style={{ fontWeight: 600, fontSize: 14 }}>Buscar en el mapa</span>
-            <PlaceSearch near={center} city={f.city} onPick={pl => { set({ lat: pl.p[0], lng: pl.p[1], ...(f.address.trim() ? {} : { address: [pl.name, pl.detail.split(',')[0]].filter(Boolean).join(', ') }) }); setFly({ p: pl.p, n: Date.now() }); }} />
+            <PlaceSearch near={center} city={f.city} onPick={pl => {
+              const zone = !f.public_zone.trim() && ['suburb', 'neighbourhood', 'quarter'].includes(pl.kind) ? { public_zone: pl.name } : {};
+              set({ lat: pl.p[0], lng: pl.p[1], ...zone, ...(f.address.trim() ? {} : { address: [pl.name, pl.detail.split(',')[0]].filter(Boolean).join(', ') }) }); setFly({ p: pl.p, n: Date.now() });
+            }} />
             <small className="note">Escribe el barrio, la calle o un lugar conocido (ej.: “Los Cedros”, “Plaza Colón”, “UMSS”). Luego ajusta el pin arrastrándolo.</small>
           </div>
           <p className="hint"><Icon n="pin" s={16} />Toca el mapa para marcar el lugar y arrastra el pin para ajustarlo. {f.lat != null ? <b>Ubicación marcada ✓</b> : <b>Aún no marcaste el lugar.</b>}</p>
@@ -278,6 +340,15 @@ export function Publicar() {
           ))}
           {f.transport.length < 10 && <button className="btn ghost" type="button" style={{ alignSelf: 'flex-start' }} onClick={() => set({ transport: [...f.transport, { kind: 'minibus', name: '', distance_m: null }] })}><Icon n="plus" />Agregar línea</button>}
           <label className="f">Reglas de la casa (opcional)<textarea className="in" maxLength={2000} value={f.rules} onChange={e => set({ rules: e.target.value })} placeholder="Horarios, visitas, limpieza…" /></label>
+          <h3 className="fsec"><Icon n="cal" s={18} />Disponibilidad</h3>
+          <label className="f">Disponible desde<small>Déjalo vacío si ya se puede ocupar. Sirve para que te encuentren quienes buscan para el próximo semestre.</small>
+            <input className="in" type="date" style={{ maxWidth: 220 }} value={f.available_from} onChange={e => set({ available_from: e.target.value })} /></label>
+          <h3 className="fsec"><Icon n="wallet" s={18} />Gastos mensuales aproximados</h3>
+          <p className="note" style={{ margin: 0 }}>Opcional, pero ayuda mucho: el estudiante ve el costo total del mes. Marca “Incluido” si ya está en el alquiler o deja vacío si no sabes.</p>
+          <div className="grid2">
+            {COSTS.filter(([k]) => !(k === 'cost_water' && f.water === 'included') && !(k === 'cost_internet' && f.internet === 'none')).map(([k, label]) =>
+              <CostField key={k} label={label} value={f[k]} onChange={v => set({ [k]: v } as Partial<Form>)} />)}
+          </div>
         </>}
         {step === 3 && <>
           {!pid ? <div className="err">Primero guarda los datos del inmueble.</div> : <>
@@ -289,7 +360,8 @@ export function Publicar() {
               <div className="thumb" key={ph.id}><img src={ph.url} alt="" />{i === 0 && <span className="cov">Portada</span>}
                 <div className="acts">{i > 0 && <button type="button" onClick={() => cover(ph)}>Portada</button>}<button type="button" onClick={() => delPhoto(ph)}>Quitar</button></div></div>
             ))}</div>
-            <div className="ok">{id ? 'Cambios guardados.' : 'Tu inmueble quedó en revisión.'} El equipo de Micueva lo aprobará pronto y aparecerá en el mapa.</div>
+            <div className="ok">{st?.status === 'pending' ? 'Tu inmueble está en revisión. El equipo de Micueva lo aprobará pronto y aparecerá en el mapa.' : 'Cambios guardados.'}</div>
+            {!isAdmin && st && LIVE.includes(st.status) && <p className="note">Si subes fotos nuevas, el anuncio vuelve a revisión hasta que el equipo las apruebe.</p>}
           </>}
         </>}
         {err && <div className="err">{err}</div>}
@@ -310,7 +382,7 @@ export function Publicar() {
             {Number(f.price_month) > 0 && <span className="ptag">{money(f.price_month)}<small>/mes</small></span>}</div>
           <div className="cbody">
             <h3>{f.title.trim() || 'El título de tu anuncio'}</h3>
-            <div className="meta"><span><Icon n="home" s={15} />{TYPE[f.type]}</span><span><Icon n="pin" s={15} />{f.address.trim() || f.city}</span></div>
+            <div className="meta"><span><Icon n="home" s={15} />{TYPE[f.type]}</span><span><Icon n="pin" s={15} />{[f.public_zone.trim(), f.city].filter(Boolean).join(', ')}</span></div>
             <div className="tags">
               {f.garage !== 'none' && <span className="tag"><Icon n="car" s={15} />Garaje</span>}
               {f.pets_allowed && <span className="tag"><Icon n="paw" s={15} />Mascotas</span>}

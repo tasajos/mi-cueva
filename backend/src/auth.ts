@@ -9,8 +9,9 @@ declare global { namespace Express { interface Request { user?: AuthUser } } }
 
 const COOKIE = 'mc_session';
 
-export function setSession(res: Response, u: { id: number; role: Role }) {
-  const token = jwt.sign({ sub: u.id, role: u.role }, config.jwtSecret, { expiresIn: '7d' });
+/** session_version va en el token: al cambiar o restablecer la contraseña se incrementa y los tokens viejos dejan de valer. */
+export function setSession(res: Response, u: { id: number; role: Role; session_version?: number | null }) {
+  const token = jwt.sign({ sub: u.id, role: u.role, sv: Number(u.session_version || 0) }, config.jwtSecret, { expiresIn: '7d' });
   res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: config.cookieSecure, maxAge: 7 * 24 * 3600 * 1000, path: '/' });
 }
 export function clearSession(res: Response) { res.clearCookie(COOKIE, { path: '/' }); }
@@ -20,8 +21,11 @@ export async function loadUser(req: Request, _res: Response, next: NextFunction)
   if (!token) return next();
   try {
     const p = jwt.verify(token, config.jwtSecret) as any;
-    const [u] = await q<AuthUser & { status: string }>('SELECT id, role, full_name, email, whatsapp, university_id, status FROM users WHERE id=?', [p.sub]);
-    if (u && u.status === 'active') req.user = { id: u.id, role: u.role, full_name: u.full_name, email: u.email, whatsapp: u.whatsapp, university_id: u.university_id };
+    const [u] = await q<AuthUser & { status: string; session_version: number }>('SELECT id, role, full_name, email, whatsapp, university_id, status, session_version FROM users WHERE id=?', [p.sub]);
+    // Los tokens anteriores a session_version no traen "sv": cuentan como versión 0
+    if (u && u.status === 'active' && Number(p.sv || 0) === Number(u.session_version || 0)) {
+      req.user = { id: u.id, role: u.role, full_name: u.full_name, email: u.email, whatsapp: u.whatsapp, university_id: u.university_id };
+    }
   } catch { /* sesión inválida */ }
   next();
 }

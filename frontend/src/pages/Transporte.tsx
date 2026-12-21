@@ -100,7 +100,7 @@ export default function Transporte() {
     let alive = true; setBusy(true);
     api<Plan[]>(`/transit/plan?olat=${from.p[0]}&olng=${from.p[1]}&dlat=${to.p[0]}&dlng=${to.p[1]}`)
       .then(r => { if (alive) { setPlans(r); setFitN(n => n + 1); } })
-      .catch(e => { toastError(e.message); setPlans([]); })
+      .catch(e => { if (!alive) return; toastError(e.message); setPlans([]); })
       .finally(() => alive && setBusy(false));
     return () => { alive = false; };
   }, [from?.p[0], from?.p[1], to?.p[0], to?.p[1]]); // eslint-disable-line

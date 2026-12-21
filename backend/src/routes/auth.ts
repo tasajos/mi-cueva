@@ -2,21 +2,16 @@ import { Router } from 'express';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import { q, exec } from '../db';
-import { ah, HttpError, digits } from '../util';
+import { ah, HttpError, digits, RateLimiter } from '../util';
 import { setSession, clearSession, requireAuth } from '../auth';
 
 export const authRouter = Router();
 
-const attempts = new Map<string, { n: number; until: number }>();
-function checkRate(key: string) {
-  const a = attempts.get(key);
-  if (a && a.until > Date.now() && a.n >= 8) throw new HttpError(429, 'Demasiados intentos. Espera 15 minutos.');
-}
-function fail(key: string) {
-  const a = attempts.get(key);
-  if (!a || a.until < Date.now()) attempts.set(key, { n: 1, until: Date.now() + 15 * 60 * 1000 });
-  else a.n++;
-}
+// Contadores independientes: por cuenta (ataque a un correo desde muchas IP) y por IP (muchos correos desde una IP)
+const MIN15 = 15 * 60 * 1000;
+const loginByEmail = new RateLimiter(8, MIN15);
+const loginByIp = new RateLimiter(30, MIN15);
+const registerByIp = new RateLimiter(10, 60 * 60 * 1000);
 
 const registerSchema = z.object({
   full_name: z.string().trim().min(2).max(120),
@@ -28,6 +23,7 @@ const registerSchema = z.object({
 });
 
 authRouter.post('/auth/register', ah(async (req, res) => {
+  if (!registerByIp.hit(req.ip || '')) throw new HttpError(429, 'Demasiados registros desde esta conexión. Intenta en una hora.');
   const d = registerSchema.parse(req.body);
   const wa = d.whatsapp ? digits(d.whatsapp) : null;
   if (d.role === 'owner' && (!wa || wa.length < 8)) throw new HttpError(400, 'El propietario necesita un número de WhatsApp con código de país.');
@@ -44,12 +40,14 @@ const loginSchema = z.object({ email: z.string().trim().toLowerCase().email(), p
 
 authRouter.post('/auth/login', ah(async (req, res) => {
   const d = loginSchema.parse(req.body);
-  const key = (req.ip || '') + '|' + d.email;
-  checkRate(key);
-  const [u] = await q('SELECT id, role, full_name, email, whatsapp, password_hash, status, university_id FROM users WHERE email=?', [d.email]);
-  if (!u || !(await bcrypt.compare(d.password, u.password_hash))) { fail(key); throw new HttpError(401, 'Correo o contraseña incorrectos.'); }
+  const ip = req.ip || '';
+  // Se cuenta antes de comparar la contraseña: las solicitudes simultáneas no se saltan el límite
+  const okIp = loginByIp.hit(ip), okEmail = loginByEmail.hit(d.email);
+  if (!okIp || !okEmail) throw new HttpError(429, 'Demasiados intentos. Espera 15 minutos.');
+  const [u] = await q('SELECT id, role, full_name, email, whatsapp, password_hash, status, university_id, session_version FROM users WHERE email=?', [d.email]);
+  if (!u || !(await bcrypt.compare(d.password, u.password_hash))) throw new HttpError(401, 'Correo o contraseña incorrectos.');
+  loginByIp.undo(ip); loginByEmail.reset(d.email);
   if (u.status !== 'active') throw new HttpError(403, 'Tu cuenta está suspendida. Escribe al equipo de Micueva.');
-  attempts.delete(key);
   setSession(res, u);
   res.json({ id: u.id, role: u.role, full_name: u.full_name, email: u.email, whatsapp: u.whatsapp, university_id: u.university_id });
 }));
@@ -75,6 +73,9 @@ authRouter.put('/me/password', requireAuth, ah(async (req, res) => {
   const d = passSchema.parse(req.body);
   const [u] = await q('SELECT password_hash FROM users WHERE id=?', [req.user!.id]);
   if (!(await bcrypt.compare(d.current, u.password_hash))) throw new HttpError(400, 'La contraseña actual no es correcta.');
-  await exec('UPDATE users SET password_hash=? WHERE id=?', [await bcrypt.hash(d.password, 10), req.user!.id]);
+  // Cierra las demás sesiones (session_version+1) y reemite la cookie para no perder la actual
+  await exec('UPDATE users SET password_hash=?, session_version=session_version+1 WHERE id=?', [await bcrypt.hash(d.password, 10), req.user!.id]);
+  const [nu] = await q('SELECT id, role, session_version FROM users WHERE id=?', [req.user!.id]);
+  setSession(res, nu);
   res.json({ ok: true });
 }));

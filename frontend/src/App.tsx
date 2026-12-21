@@ -15,13 +15,16 @@ import { SelectBar } from './inquiry';
 import { MisInmuebles, Publicar, Coincidencias, Consultas } from './pages/Owner';
 import Admin from './pages/Admin';
 import Perfil from './pages/Perfil';
+import Comparador from './pages/Comparador';
+import { useCompare } from './compare';
 
-type NavItem = { to: string; label: string; icon: string; badge?: boolean };
+// badge: 'inq' = consultas sin leer / sin responder · 'alerts' = novedades para el estudiante
+type NavItem = { to: string; label: string; icon: string; badge?: 'inq' | 'alerts' };
 function navFor(role?: string): NavItem[] {
   const base: NavItem[] = [{ to: '/', label: 'Buscar', icon: 'search' }, { to: '/transporte', label: 'Rutas', icon: 'bus' }];
-  if (role === 'student') return [...base, { to: '/mis-consultas', label: 'Mis consultas', icon: 'chat', badge: true }, { to: '/favoritos', label: 'Favoritos', icon: 'heart' }, { to: '/mis-solicitudes', label: 'Lo que busco', icon: 'bell' }];
-  if (role === 'owner') return [...base, { to: '/propietario', label: 'Mis inmuebles', icon: 'home' }, { to: '/propietario/consultas', label: 'Consultas', icon: 'chat', badge: true }, { to: '/propietario/publicar', label: 'Publicar', icon: 'plus' }, { to: '/propietario/interesados', label: 'Interesados', icon: 'bell' }];
-  if (role === 'specialist') return [...base, { to: '/especialista', label: 'Panel', icon: 'star' }, { to: '/propietario', label: 'Inmuebles', icon: 'home' }, { to: '/propietario/consultas', label: 'Consultas', icon: 'chat', badge: true }, { to: '/propietario/publicar', label: 'Publicar', icon: 'plus' }];
+  if (role === 'student') return [...base, { to: '/mis-consultas', label: 'Mis consultas', icon: 'chat', badge: 'inq' }, { to: '/favoritos', label: 'Favoritos', icon: 'heart' }, { to: '/mis-solicitudes', label: 'Lo que busco', icon: 'bell', badge: 'alerts' }];
+  if (role === 'owner') return [...base, { to: '/propietario', label: 'Mis inmuebles', icon: 'home' }, { to: '/propietario/consultas', label: 'Consultas', icon: 'chat', badge: 'inq' }, { to: '/propietario/publicar', label: 'Publicar', icon: 'plus' }, { to: '/propietario/interesados', label: 'Interesados', icon: 'bell' }];
+  if (role === 'specialist') return [...base, { to: '/especialista', label: 'Panel', icon: 'star' }, { to: '/propietario', label: 'Inmuebles', icon: 'home' }, { to: '/propietario/consultas', label: 'Consultas', icon: 'chat', badge: 'inq' }, { to: '/propietario/publicar', label: 'Publicar', icon: 'plus' }];
   if (role === 'admin') return [...base, { to: '/admin', label: 'Panel', icon: 'shield' }, { to: '/propietario', label: 'Inmuebles', icon: 'home' }];
   return [...base, { to: '/ingresar?modo=registro&rol=owner', label: 'Publicar mi cuarto', icon: 'plus' }];
 }
@@ -34,11 +37,17 @@ function Header() {
   useEffect(() => setOpen(false), [loc.pathname]);
   const items = navFor(user?.role);
   const [unread, setUnread] = useState(0);
+  const [news, setNews] = useState(0);
+  const { ids: cmp } = useCompare();
   useEffect(() => {
     const url = user?.role === 'student' ? '/student/inquiries/unread' : (user?.role === 'owner' || user?.role === 'specialist') ? '/owner/inquiries/open' : null;
     if (url) api<{ n: number }>(url).then(r => setUnread(r.n)).catch(() => {}); else setUnread(0);
+    if (user?.role === 'student') api<{ n: number }>('/student/alerts/count').then(r => setNews(r.n)).catch(() => {}); else setNews(0);
   }, [user, loc.pathname]);
-  const badge = (i: NavItem) => i.badge && unread > 0 ? <span className="badge">{unread}</span> : null;
+  const badge = (i: NavItem) => {
+    const n = i.badge === 'inq' ? unread : i.badge === 'alerts' ? news : 0;
+    return n > 0 ? <span className="badge">{n}</span> : null;
+  };
   return (
     <>
       <header className="top"><div className="wrap bar">
@@ -46,6 +55,7 @@ function Header() {
         <nav className="topnav" aria-label="Principal">
           {items.map(i => <NavLink key={i.to} to={i.to} end>{i.label}{badge(i)}</NavLink>)}
         </nav>
+        {cmp.length > 0 && <NavLink className="cmpchip" to="/comparar" title="Comparar los inmuebles elegidos"><Icon n="cols" s={16} />Comparar<span>{cmp.length}</span></NavLink>}
         {user ? (
           <div className="menu">
             <button className="who" type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}>
@@ -114,6 +124,7 @@ export default function App() {
           <Route path="/" element={<Home />} />
           <Route path="/inmueble/:id" element={<Ficha />} />
           <Route path="/transporte" element={<Transporte />} />
+          <Route path="/comparar" element={<Comparador />} />
           <Route path="/ingresar" element={<Login />} />
           <Route path="/perfil" element={<RequireRole roles={['student', 'owner', 'specialist', 'admin']}><Perfil /></RequireRole>} />
           <Route path="/favoritos" element={<RequireRole roles={['student']}><Favoritos /></RequireRole>} />

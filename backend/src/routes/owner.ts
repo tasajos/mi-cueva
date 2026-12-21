@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import multer from 'multer';
-import { driveActivo, subirADrive, borrarDeDrive } from '../drive';
+import { driveActivo, subirADrive } from '../drive';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -9,10 +9,13 @@ import { q, exec, pool } from '../db';
 import { ah, HttpError, fuzz, digits } from '../util';
 import { requireRole } from '../auth';
 import { config } from '../config';
-import { enrich } from './common';
+import { enrich, matchSql, transitLinesAt } from './common';
+import { deleteProperty, removeFile } from '../photos';
 
 export const ownerRouter = Router();
 ownerRouter.use('/owner', requireRole('owner', 'specialist', 'admin'));
+
+const cost = z.coerce.number().min(0).max(1e6).optional().nullable().transform(v => v ?? null);
 
 const propSchema = z.object({
   title: z.string().trim().min(5).max(140),
@@ -21,6 +24,7 @@ const propSchema = z.object({
   price_month: z.coerce.number().positive().max(1e7),
   deposit: z.coerce.number().min(0).max(1e7).optional().nullable(),
   address: z.string().trim().min(3).max(200),
+  public_zone: z.string().trim().max(120).optional().nullable().transform(v => v || null),
   city: z.string().trim().min(2).max(80),
   lat: z.coerce.number().min(-90).max(90),
   lng: z.coerce.number().min(-180).max(180),
@@ -34,6 +38,10 @@ const propSchema = z.object({
   gender_policy: z.enum(['any', 'women', 'men']).default('any'),
   min_months: z.coerce.number().int().min(1).max(60).default(6),
   rules: z.string().trim().max(2000).optional().nullable(),
+  // Vacío o null = disponible ya
+  available_from: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'fecha inválida'), z.literal(''), z.null()]).optional().transform(v => v || null),
+  // Gastos mensuales: null = no informado, 0 = incluido en el precio
+  cost_electricity: cost, cost_water: cost, cost_internet: cost, cost_fees: cost,
   amenities: z.array(z.coerce.number().int().positive()).max(40).default([]),
   transport: z.array(z.object({
     kind: z.enum(['bus', 'minibus', 'train', 'bike', 'other']),
@@ -73,31 +81,44 @@ ownerRouter.post('/owner/properties', ah(async (req, res) => {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [r]: any = await conn.query(`INSERT INTO properties (owner_id,title,description,type,price_month,deposit,address,city,lat,lng,public_lat,public_lng,whatsapp,
-      garage,pets_allowed,internet,water,furnished,private_bathroom,gender_policy,min_months,rules,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending')`,
-      [req.user!.id, d.title, d.description ?? null, d.type, d.price_month, d.deposit ?? null, d.address, d.city, d.lat, d.lng, pub.lat, pub.lng, digits(d.whatsapp),
-       d.garage, d.pets_allowed, d.internet, d.water, d.furnished, d.private_bathroom, d.gender_policy, d.min_months, d.rules ?? null]);
+    const [r]: any = await conn.query(`INSERT INTO properties (owner_id,title,description,type,price_month,deposit,address,public_zone,city,lat,lng,public_lat,public_lng,whatsapp,
+      garage,pets_allowed,internet,water,furnished,private_bathroom,gender_policy,min_months,rules,available_from,cost_electricity,cost_water,cost_internet,cost_fees,
+      transit_lines,last_confirmed_at,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),'pending')`,
+      [req.user!.id, d.title, d.description ?? null, d.type, d.price_month, d.deposit ?? null, d.address, d.public_zone, d.city, d.lat, d.lng, pub.lat, pub.lng, digits(d.whatsapp),
+       d.garage, d.pets_allowed, d.internet, d.water, d.furnished, d.private_bathroom, d.gender_policy, d.min_months, d.rules ?? null,
+       d.available_from, d.cost_electricity, d.cost_water, d.cost_internet, d.cost_fees, transitLinesAt(pub.lat, pub.lng)]);
     await saveRelations(conn, r.insertId, d);
     await conn.commit();
     res.status(201).json({ id: r.insertId, status: 'pending' });
   } catch (e) { await conn.rollback(); throw e; } finally { conn.release(); }
 }));
 
+const BLOCKED_MSG = 'El equipo de Micueva bloqueó este anuncio. Escríbenos si crees que es un error.';
+const LIVE = ['published', 'paused', 'rented'];
+const same = (a: any, b: any) => String(a ?? '').trim() === String(b ?? '').trim();
+
 ownerRouter.put('/owner/properties/:id', ah(async (req, res) => {
   const p = await ownProperty(Number(req.params.id), req.user!);
   const d = propSchema.parse(req.body);
-  const moved = Number(p.lat) !== d.lat || Number(p.lng) !== d.lng;
-  const pub = moved ? fuzz(d.lat, d.lng) : { lat: p.public_lat, lng: p.public_lng };
-  // Si cambia el precio vuelve a revisión (salvo que lo edite el admin)
-  const needsReview = req.user!.role !== 'admin' && (Number(p.price_month) !== d.price_month || p.status === 'rejected');
+  const isAdmin = req.user!.role === 'admin';
+  const moved = Number(p.lat).toFixed(6) !== d.lat.toFixed(6) || Number(p.lng).toFixed(6) !== d.lng.toFixed(6);
+  const pub = moved ? fuzz(d.lat, d.lng) : { lat: Number(p.public_lat), lng: Number(p.public_lng) };
+  // Los cambios que un estafador usaría (contacto, textos, ubicación, precio) vuelven a revisión, salvo que edite el admin.
+  // Un anuncio bloqueado por el equipo sigue bloqueado aunque se edite.
+  const sensitive = moved || Number(p.price_month) !== d.price_month || !same(p.title, d.title) || !same(p.description, d.description)
+    || !same(p.address, d.address) || !same(p.public_zone, d.public_zone) || !same(p.whatsapp, digits(d.whatsapp)) || !same(p.rules, d.rules);
+  const needsReview = !isAdmin && p.status !== 'blocked' && (p.status === 'rejected' || (sensitive && LIVE.includes(p.status)));
   const status = needsReview ? 'pending' : p.status;
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await conn.query(`UPDATE properties SET title=?,description=?,type=?,price_month=?,deposit=?,address=?,city=?,lat=?,lng=?,public_lat=?,public_lng=?,whatsapp=?,
-      garage=?,pets_allowed=?,internet=?,water=?,furnished=?,private_bathroom=?,gender_policy=?,min_months=?,rules=?,status=?,reject_reason=IF(?='pending',NULL,reject_reason) WHERE id=?`,
-      [d.title, d.description ?? null, d.type, d.price_month, d.deposit ?? null, d.address, d.city, d.lat, d.lng, pub.lat, pub.lng, digits(d.whatsapp),
-       d.garage, d.pets_allowed, d.internet, d.water, d.furnished, d.private_bathroom, d.gender_policy, d.min_months, d.rules ?? null, status, status, p.id]);
+    await conn.query(`UPDATE properties SET title=?,description=?,type=?,price_month=?,deposit=?,address=?,public_zone=?,city=?,lat=?,lng=?,public_lat=?,public_lng=?,whatsapp=?,
+      garage=?,pets_allowed=?,internet=?,water=?,furnished=?,private_bathroom=?,gender_policy=?,min_months=?,rules=?,available_from=?,
+      cost_electricity=?,cost_water=?,cost_internet=?,cost_fees=?,transit_lines=?,last_confirmed_at=IF(?,NOW(),last_confirmed_at),
+      status=?,reject_reason=IF(?='pending',NULL,reject_reason) WHERE id=?`,
+      [d.title, d.description ?? null, d.type, d.price_month, d.deposit ?? null, d.address, d.public_zone, d.city, d.lat, d.lng, pub.lat, pub.lng, digits(d.whatsapp),
+       d.garage, d.pets_allowed, d.internet, d.water, d.furnished, d.private_bathroom, d.gender_policy, d.min_months, d.rules ?? null, d.available_from,
+       d.cost_electricity, d.cost_water, d.cost_internet, d.cost_fees, transitLinesAt(pub.lat, pub.lng), !isAdmin, status, status, p.id]);
     await saveRelations(conn, p.id, d);
     await conn.commit();
     res.json({ id: p.id, status });
@@ -107,17 +128,25 @@ ownerRouter.put('/owner/properties/:id', ah(async (req, res) => {
 ownerRouter.patch('/owner/properties/:id/status', ah(async (req, res) => {
   const p = await ownProperty(Number(req.params.id), req.user!);
   const { status } = z.object({ status: z.enum(['paused', 'rented', 'published']) }).parse(req.body);
+  if (p.status === 'blocked') throw new HttpError(403, BLOCKED_MSG);
   if (status === 'published' && !['paused', 'rented'].includes(p.status)) throw new HttpError(400, 'Solo puedes reactivar un inmueble pausado o alquilado ya aprobado.');
-  if (status !== 'published' && p.status !== 'published' && p.status !== 'paused' && p.status !== 'rented') throw new HttpError(400, 'Este inmueble aún no está publicado.');
-  await exec('UPDATE properties SET status=? WHERE id=?', [status, p.id]);
+  if (status !== 'published' && !LIVE.includes(p.status)) throw new HttpError(400, 'Este inmueble aún no está publicado.');
+  // Volver a publicar cuenta como confirmar que sigue disponible
+  await exec('UPDATE properties SET status=?, last_confirmed_at=IF(?,NOW(),last_confirmed_at) WHERE id=?', [status, status === 'published', p.id]);
   res.json({ ok: true, status });
+}));
+
+// "Sigue disponible": evita que el anuncio quede por confirmar (30 días) o se pause solo (45 días)
+ownerRouter.post('/owner/properties/:id/confirm', ah(async (req, res) => {
+  const p = await ownProperty(Number(req.params.id), req.user!);
+  if (p.status === 'blocked') throw new HttpError(403, BLOCKED_MSG);
+  await exec('UPDATE properties SET last_confirmed_at=NOW(), updated_at=updated_at WHERE id=?', [p.id]);
+  res.json({ ok: true });
 }));
 
 ownerRouter.delete('/owner/properties/:id', ah(async (req, res) => {
   const p = await ownProperty(Number(req.params.id), req.user!);
-  const photos = await q('SELECT url FROM property_photos WHERE property_id=?', [p.id]);
-  await exec('DELETE FROM properties WHERE id=?', [p.id]);
-  photos.forEach((ph: any) => removeFile(ph.url));
+  await deleteProperty(p.id);
   res.json({ ok: true });
 }));
 
@@ -138,12 +167,6 @@ async function guardarFoto(f: Express.Multer.File, propId: number): Promise<stri
   return `${config.uploadsUrl}/${name}`;
 }
 
-function removeFile(url: string) {
-  const m = /^\/api\/media\/([\w-]+)$/.exec(url);
-  if (m) { if (driveActivo()) borrarDeDrive(m[1]).catch(e => console.error('Drive: no se pudo borrar', m[1], e?.message)); return; }
-  fs.promises.unlink(path.join(config.uploadsDir, path.basename(url))).catch(() => {});
-}
-
 ownerRouter.post('/owner/properties/:id/photos', upload.array('photos', 10), ah(async (req, res) => {
   const files = (req.files as Express.Multer.File[]) || [];
   const p = await ownProperty(Number(req.params.id), req.user!);
@@ -154,6 +177,8 @@ ownerRouter.post('/owner/properties/:id/photos', upload.array('photos', 10), ah(
   try { for (const f of files) urls.push(await guardarFoto(f, p.id)); }
   catch (e: any) { urls.forEach(removeFile); console.error('Error al guardar fotos:', e?.message); throw new HttpError(502, 'No se pudieron guardar las fotos. Intenta de nuevo.'); }
   await exec('INSERT INTO property_photos (property_id, url, sort_order) VALUES ?', [urls.map((u, i) => [p.id, u, n + i])]);
+  // Fotos nuevas en un anuncio ya aprobado: el equipo las revisa antes de volver a mostrarlo (pueden llevar otros datos de contacto)
+  if (req.user!.role !== 'admin' && LIVE.includes(p.status)) await exec("UPDATE properties SET status='pending', reject_reason=NULL WHERE id=?", [p.id]);
   res.status(201).json(await q('SELECT id, url FROM property_photos WHERE property_id=? ORDER BY sort_order, id', [p.id]));
 }));
 
@@ -184,14 +209,7 @@ ownerRouter.get('/owner/matching-requests', ah(async (req, res) => {
     LEFT JOIN universities un ON un.id=r.near_university_id
     JOIN properties p ON p.owner_id=? AND p.status='published'
     WHERE r.active=1
-      AND (r.max_price IS NULL OR p.price_month<=r.max_price)
-      AND (r.type IS NULL OR r.type=p.type)
-      AND (r.needs_garage=0 OR p.garage<>'none')
-      AND (r.has_pets=0 OR p.pets_allowed=1)
-      AND (r.needs_internet=0 OR p.internet<>'none')
-      AND (r.water_pref='any' OR r.water_pref=p.water)
-      AND (r.needs_transport=0 OR EXISTS (SELECT 1 FROM property_transport t WHERE t.property_id=p.id))
-      AND (un.id IS NULL OR 6371000*2*ASIN(SQRT(POW(SIN(RADIANS(p.lat-un.lat)/2),2)+COS(RADIANS(un.lat))*COS(RADIANS(p.lat))*POW(SIN(RADIANS(p.lng-un.lng)/2),2))) <= r.radius_m)
+      AND ${matchSql('p.lat', 'p.lng')}
     ORDER BY r.created_at DESC LIMIT 200`, [req.user!.id]);
   res.json(rows);
 }));

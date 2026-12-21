@@ -16,27 +16,73 @@ function Inmuebles() {
   const act = async (p: Property, action: string) => {
     let reason: string | undefined;
     if (action === 'reject') { reason = await promptDialog({ title: 'Rechazar inmueble', message: `Escribe el motivo. Lo verá el propietario de "${p.title}".`, ok: 'Rechazar', placeholder: 'Ej.: faltan fotos del baño' }) || ''; if (!reason.trim()) return; }
-    try { await api(`/admin/properties/${p.id}`, { method: 'PATCH', body: { action, reason } }); toast(action === 'approve' ? 'Publicado' : action === 'reject' ? 'Rechazado' : 'Pausado'); load(); } catch (e: any) { toastError(e.message); }
+    if (action === 'block') { reason = await promptDialog({ title: 'Bloquear inmueble', message: `"${p.title}" deja de mostrarse y el propietario no podrá volver a publicarlo por su cuenta. Escribe el motivo: lo verá el propietario.`, ok: 'Bloquear', placeholder: 'Ej.: datos de contacto falsos' }) || ''; if (!reason.trim()) return; }
+    try { await api(`/admin/properties/${p.id}`, { method: 'PATCH', body: { action, reason } }); toast(action === 'approve' ? 'Publicado' : action === 'reject' ? 'Rechazado' : 'Bloqueado'); load(); } catch (e: any) { toastError(e.message); }
   };
-  const del = async (p: Property) => { if (!(await confirmDialog({ title: '¿Eliminar este inmueble?', message: `"${p.title}" se borrará definitivamente con sus fotos y consultas.`, ok: 'Eliminar', danger: true }))) return; await api(`/admin/properties/${p.id}`, { method: 'DELETE' }); load(); };
+  const del = async (p: Property) => { if (!(await confirmDialog({ title: '¿Eliminar este inmueble?', message: `"${p.title}" se borrará definitivamente con sus fotos y consultas.`, ok: 'Eliminar', danger: true }))) return; try { await api(`/admin/properties/${p.id}`, { method: 'DELETE' }); } catch (e: any) { toastError(e.message); } load(); };
   return <>
-    <div className="stchips">{['pending', 'published', 'paused', 'rejected', 'rented', 'all'].map(s => <button key={s} type="button" className={`stc st-${s}`} aria-pressed={st === s} onClick={() => setSt(s)}><i />{s === 'all' ? 'Todos' : STATUS[s]}</button>)}</div>
+    <div className="stchips">{['pending', 'published', 'paused', 'blocked', 'rejected', 'rented', 'all'].map(s => <button key={s} type="button" className={`stc st-${s}`} aria-pressed={st === s} onClick={() => setSt(s)}><i />{s === 'all' ? 'Todos' : STATUS[s]}</button>)}</div>
     {items && items.length === 0 && <Empty icon="check">No hay inmuebles en este estado.</Empty>}
     {(items || []).map(p => (
       <div className="lrow" key={p.id}>
         <div className="ph"><Cover p={p} /></div>
         <div className="grow"><Link to={`/inmueble/${p.id}`} target="_blank"><b>{p.title}</b></Link>
-          <span className="muted">{TYPE[p.type]} · {money(p.price_month)} · {p.address}, {p.city}</span>
+          <span className="muted">{TYPE[p.type]} · {money(p.price_month)} · {p.address}, {p.city}{p.public_zone ? ` · zona pública: ${p.public_zone}` : ' · sin zona pública'}</span>
+          {p.status === 'blocked' && p.reject_reason && <span className="note">Motivo del bloqueo: {p.reject_reason}</span>}
           <span className="note">{p.owner_name} ({p.owner_email}) · WhatsApp {p.whatsapp} · {p.photos.length} fotos · {p.views} vistas · {p.clicks} contactos</span>
           <Tags p={p} /></div>
         <span className={`status s-${p.status}`}>{STATUS[p.status]}</span>
         <div className="acts">
-          {p.status !== 'published' && <button className="btn sm" type="button" onClick={() => act(p, 'approve')}>Aprobar</button>}
-          {p.status !== 'rejected' && <button className="btn sm ghost" type="button" onClick={() => act(p, 'reject')}>Rechazar</button>}
-          {p.status === 'published' && <button className="btn sm ghost" type="button" onClick={() => act(p, 'pause')}>Pausar</button>}
+          {p.status !== 'published' && <button className="btn sm" type="button" onClick={() => act(p, 'approve')}>{p.status === 'blocked' ? 'Desbloquear y publicar' : 'Aprobar'}</button>}
+          {p.status !== 'rejected' && p.status !== 'blocked' && <button className="btn sm ghost" type="button" onClick={() => act(p, 'reject')}>Rechazar</button>}
+          {['published', 'paused', 'rented'].includes(p.status) && <button className="btn sm ghost" type="button" onClick={() => act(p, 'block')}>Bloquear</button>}
           <Link className="btn sm ghost" to={`/propietario/editar/${p.id}`}>Editar</Link>
           <button className="btn sm danger" type="button" onClick={() => del(p)}>Eliminar</button>
         </div>
+      </div>
+    ))}
+  </>;
+}
+
+const REASON: Record<string, string> = { fake: 'Anuncio falso o engañoso', price: 'Precio distinto', rented: 'Ya está alquilado', abuse: 'Trato indebido', other: 'Otro motivo' };
+const RESOLUTION: Record<string, string> = { dismiss: 'Descartada', block: 'Anuncio bloqueado', suspend: 'Propietario suspendido' };
+
+/** Bandeja de denuncias: descartar, bloquear el anuncio o suspender al propietario. */
+function Denuncias({ onChange }: { onChange: () => void }) {
+  const [st, setSt] = useState<'open' | 'all'>('open');
+  const [rows, setRows] = useState<any[] | null>(null);
+  const load = () => api<any[]>(`/admin/reports?status=${st}`).then(setRows).catch(e => toastError(e.message));
+  useEffect(() => { setRows(null); load(); }, [st]); // eslint-disable-line
+  const act = async (r: any, action: 'dismiss' | 'block' | 'suspend') => {
+    let reason: string | undefined;
+    if (action === 'block') {
+      reason = await promptDialog({ title: 'Bloquear el anuncio', message: `"${r.title}" deja de mostrarse. El propietario verá este motivo.`, ok: 'Bloquear', placeholder: `Ej.: ${REASON[r.reason]}` }) || '';
+      if (!reason.trim()) return;
+    }
+    if (action === 'suspend' && !(await confirmDialog({ title: `¿Suspender a ${r.owner_name}?`, message: 'No podrá ingresar y ninguno de sus anuncios se mostrará ni recibirá contactos. Se puede reactivar desde Usuarios.', ok: 'Suspender', danger: true }))) return;
+    try {
+      await api(`/admin/reports/${r.id}`, { method: 'PATCH', body: { action, reason } });
+      toast(action === 'dismiss' ? 'Denuncia descartada' : action === 'block' ? 'Anuncio bloqueado' : 'Propietario suspendido');
+      load(); onChange();
+    } catch (e: any) { toastError(e.message); }
+  };
+  return <>
+    <div className="stchips">{(['open', 'all'] as const).map(s => <button key={s} type="button" className={`stc st-${s === 'open' ? 'rejected' : 'all'}`} aria-pressed={st === s} onClick={() => setSt(s)}><i />{s === 'open' ? 'Abiertas' : 'Todas'}</button>)}</div>
+    {rows && rows.length === 0 && <Empty icon="flag">{st === 'open' ? 'No hay denuncias abiertas.' : 'Todavía no hay denuncias.'}</Empty>}
+    {(rows || []).map(r => (
+      <div className="lrow" key={r.id}>
+        <div className="grow">
+          <Link to={`/inmueble/${r.property_id}`} target="_blank"><b>{r.title}</b></Link>
+          <span><span className="status s-rejected">{REASON[r.reason]}</span>{r.open_for_property > 1 && <span className="note"> · {r.open_for_property} denuncias abiertas de este anuncio</span>}</span>
+          {r.comment && <span className="note">“{r.comment}”</span>}
+          <span className="note">Propietario: {r.owner_name} ({r.owner_email}){r.owner_status !== 'active' ? ' · suspendido' : ''} · Anuncio: {STATUS[r.property_status]}{r.property_status === 'blocked' && r.reject_reason ? ` (${r.reject_reason})` : ''}</span>
+          <span className="note">Denunció: {r.reporter_name ? `${r.reporter_name} (${r.reporter_email})` : 'visitante sin cuenta'} · {new Date(r.created_at).toLocaleString('es-BO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+        </div>
+        {r.status === 'open' ? <div className="acts">
+          <button className="btn sm ghost" type="button" onClick={() => act(r, 'dismiss')}>Descartar</button>
+          {r.property_status !== 'blocked' && <button className="btn sm" type="button" onClick={() => act(r, 'block')}>Bloquear anuncio</button>}
+          {r.owner_status === 'active' && r.owner_role !== 'admin' && <button className="btn sm danger" type="button" onClick={() => act(r, 'suspend')}>Suspender propietario</button>}
+        </div> : <span className={`status ${r.status === 'dismissed' ? 's-paused' : 's-published'}`}>{RESOLUTION[r.resolution] || 'Resuelta'}</span>}
       </div>
     ))}
   </>;
@@ -186,12 +232,14 @@ function Catalogos() {
 
 export default function Admin() {
   const { user } = useAuth();
-  const [tab, setTab] = useState<'inm' | 'usr' | 'cat'>('inm');
+  const [tab, setTab] = useState<'inm' | 'den' | 'usr' | 'cat'>('inm');
   const [s, setS] = useState<any>(null);
   const [nUnis, setNUnis] = useState<number | undefined>();
-  useEffect(() => { api('/admin/stats').then(setS).catch(() => {}); api<University[]>('/universities').then(u => setNUnis(u.length)).catch(() => {}); }, [tab]);
+  const stats = () => { api('/admin/stats').then(setS).catch(() => {}); };
+  useEffect(() => { stats(); api<University[]>('/universities').then(u => setNUnis(u.length)).catch(() => {}); }, [tab]);
   const tiles = s ? [
     { k: 'Por revisar', v: s.properties.pending, i: 'eye', c: 'amber', go: () => setTab('inm') },
+    { k: 'Denuncias abiertas', v: s.reports?.open || 0, i: 'flag', c: 'rose', go: () => setTab('den') },
     { k: 'Publicados', v: s.properties.published, i: 'home', c: 'green' },
     { k: 'Estudiantes', v: s.users.student || 0, i: 'cap', c: 'blue', go: () => setTab('usr') },
     { k: 'Propietarios', v: s.users.owner || 0, i: 'key', c: 'terra', go: () => setTab('usr') },
@@ -212,6 +260,7 @@ export default function Admin() {
       <div className="atabs" role="tablist">
         {[
           { k: 'inm', icon: 'home', t: 'Inmuebles', d: 'Revisar, aprobar y editar', n: s?.properties.pending, nl: 'por revisar', c: 'k-terra' },
+          { k: 'den', icon: 'flag', t: 'Denuncias', d: 'Reportes de estudiantes y visitas', n: s?.reports?.open, nl: 'abiertas', c: 'k-rose' },
           { k: 'usr', icon: 'users', t: 'Usuarios', d: 'Cuentas, roles y accesos', n: s ? Object.values(s.users as Record<string, number>).reduce((a, b) => a + b, 0) : undefined, nl: 'cuentas', c: 'k-blue' },
           { k: 'cat', icon: 'cap', t: 'Universidades y comodidades', d: 'Catálogos y ubicaciones', n: nUnis, nl: 'universidades', c: 'k-violet' },
         ].map(x => (
@@ -222,7 +271,7 @@ export default function Admin() {
           </button>
         ))}
       </div>
-      {tab === 'inm' && <Inmuebles />}{tab === 'usr' && <Usuarios />}{tab === 'cat' && <Catalogos />}
+      {tab === 'inm' && <Inmuebles />}{tab === 'den' && <Denuncias onChange={stats} />}{tab === 'usr' && <Usuarios />}{tab === 'cat' && <Catalogos />}
     </div>
   );
 }

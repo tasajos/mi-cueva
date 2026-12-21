@@ -12,6 +12,14 @@ let cur: Sel[] = (() => { try { return JSON.parse(localStorage.getItem(KEY) || '
 const subs = new Set<() => void>();
 const save = (v: Sel[]) => { cur = v; localStorage.setItem(KEY, JSON.stringify(v)); subs.forEach(f => f()); };
 
+// Abrir la ventana de consulta desde otra pantalla (p. ej. el comparador)
+const openers = new Set<() => void>();
+/** Reemplaza la selección por estos inmuebles (máx. 5) y abre la ventana para enviar la consulta. */
+export function consultarEstos(items: Pick<Property, 'id' | 'title' | 'price_month'>[]) {
+  save(items.slice(0, MAX_SEL).map(p => ({ id: p.id, title: p.title, price_month: Number(p.price_month) })));
+  openers.forEach(f => f());
+}
+
 export function useSelection() {
   const sel = useSyncExternalStore(f => { subs.add(f); return () => subs.delete(f); }, () => cur);
   const has = (id: number) => sel.some(x => x.id === id);
@@ -43,6 +51,7 @@ export function SelectBar() {
   const [msg, setMsg] = useState('Hola, me interesa su inmueble. ¿Sigue disponible? ¿Qué incluye el precio y cuándo podría visitarlo?');
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (!sel.length) setOpen(false); }, [sel.length]);
+  useEffect(() => { const f = () => setOpen(true); openers.add(f); return () => { openers.delete(f); }; }, []);
   if (!sel.length || (user && user.role !== 'student')) return null;
   const send = async () => {
     if (!user) { toast('Ingresa o crea tu cuenta de estudiante para enviar la consulta.'); nav('/ingresar?modo=registro&rol=student&volver=/mis-consultas'); return; }

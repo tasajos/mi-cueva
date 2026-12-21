@@ -9,7 +9,8 @@
     "build": "tsc --noEmit && esbuild src/server.ts --bundle --minify --platform=node --target=node18 --outfile=dist/server.js",
     "start": "node dist/server.js",
     "create-admin": "node dist/server.js create-admin",
-    "migrate": "node dist/server.js migrate"
+    "migrate": "node dist/server.js migrate",
+    "expire-listings": "node dist/server.js expire-listings"
   },
   "engines": {
     "node": ">=18"

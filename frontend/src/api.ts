@@ -17,12 +17,16 @@ export interface Amenity { id: number; name: string; icon?: string | null }
 export interface Photo { id: number; url: string }
 export interface Transport { id?: number; kind: 'bus' | 'minibus' | 'train' | 'bike' | 'other'; name: string; distance_m?: number | null }
 export type PType = 'room' | 'shared_room' | 'studio' | 'apartment';
+export type CostKey = 'cost_electricity' | 'cost_water' | 'cost_internet' | 'cost_fees';
 export interface Property {
   id: number; owner_id: number; title: string; description?: string | null; type: PType; price_month: number; deposit?: number | null;
-  address: string; city: string; lat?: number; lng?: number; public_lat: number; public_lng: number; whatsapp?: string;
+  /** Dirección exacta: solo la reciben el propietario y el admin. En público va public_zone. */
+  address?: string; public_zone?: string | null; city: string; lat?: number; lng?: number; public_lat: number; public_lng: number; whatsapp?: string;
   garage: 'none' | 'car' | 'motorcycle' | 'both'; pets_allowed: boolean | number; internet: 'none' | 'own' | 'shared'; water: 'own' | 'shared' | 'included';
   furnished: boolean | number; private_bathroom: boolean | number; gender_policy: 'any' | 'women' | 'men'; min_months: number; rules?: string | null;
-  status: 'draft' | 'pending' | 'published' | 'paused' | 'rented' | 'rejected'; reject_reason?: string | null; views: number;
+  status: 'draft' | 'pending' | 'published' | 'paused' | 'rented' | 'rejected' | 'blocked'; reject_reason?: string | null; views: number;
+  available_from?: string | null; last_confirmed_at?: string | null; published_at?: string | null;
+  cost_electricity?: number | null; cost_water?: number | null; cost_internet?: number | null; cost_fees?: number | null; total_month?: number;
   created_at: string; updated_at: string; distance_m?: number | null; owner_name?: string; owner_email?: string;
   photos: Photo[]; amenities: Amenity[]; transport: Transport[]; isFavorite?: boolean;
   transit_lines?: number; transit_near?: { id: string; ref: string; name: string; kind: string; distance_m: number }[];

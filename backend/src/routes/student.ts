@@ -1,24 +1,28 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { q, exec } from '../db';
+import { q, exec, pool } from '../db';
 import { ah, HttpError } from '../util';
 import { requireRole } from '../auth';
-import { enrich, publicProperty } from './common';
+import { enrich, matchSql, publicProperty } from './common';
 
 export const studentRouter = Router();
 studentRouter.use('/student', requireRole('student'));
 
+// Propietario activo: un suspendido no recibe consultas ni favoritos nuevos
+const OWNER_ACTIVE = "EXISTS (SELECT 1 FROM users o WHERE o.id=p.owner_id AND o.status='active')";
+
 studentRouter.get('/student/favorites', ah(async (req, res) => {
   const rows = await q(`SELECT p.* FROM favorites f JOIN properties p ON p.id=f.property_id
-    WHERE f.user_id=? AND p.status IN ('published','paused','rented') ORDER BY f.created_at DESC`, [req.user!.id]);
+    WHERE f.user_id=? AND p.status IN ('published','paused','rented') AND ${OWNER_ACTIVE} ORDER BY f.created_at DESC`, [req.user!.id]);
   res.json((await enrich(rows)).map(publicProperty));
 }));
 
 studentRouter.post('/student/favorites', ah(async (req, res) => {
   const { property_id } = z.object({ property_id: z.coerce.number().int().positive() }).parse(req.body);
-  const [p] = await q("SELECT id FROM properties WHERE id=? AND status='published'", [property_id]);
+  const [p] = await q(`SELECT p.id, p.price_month FROM properties p WHERE p.id=? AND p.status='published' AND ${OWNER_ACTIVE}`, [property_id]);
   if (!p) throw new HttpError(404, 'No encontramos este inmueble.');
-  await exec('INSERT IGNORE INTO favorites (user_id, property_id) VALUES (?,?)', [req.user!.id, property_id]);
+  // price_at_save: precio de referencia para avisar si baja
+  await exec('INSERT IGNORE INTO favorites (user_id, property_id, price_at_save) VALUES (?,?,?)', [req.user!.id, property_id, p.price_month]);
   res.status(201).json({ ok: true });
 }));
 
@@ -77,11 +81,16 @@ studentRouter.post('/student/inquiries', ah(async (req, res) => {
     message: z.string().trim().min(5, 'Escribe tu consulta.').max(1000),
   }).parse(req.body);
   const ids = [...new Set(d.property_ids)];
-  const ok = await q("SELECT id FROM properties WHERE id IN (?) AND status='published'", [ids]);
+  const ok = await q(`SELECT p.id FROM properties p WHERE p.id IN (?) AND p.status='published' AND ${OWNER_ACTIVE}`, [ids]);
   if (ok.length !== ids.length) throw new HttpError(400, 'Alguno de los inmuebles ya no está disponible.');
-  const r = await exec('INSERT INTO inquiries (student_id, message) VALUES (?,?)', [req.user!.id, d.message]);
-  await exec('INSERT INTO inquiry_items (inquiry_id, property_id) VALUES ?', [ids.map(id => [r.insertId, id])]);
-  res.status(201).json({ id: r.insertId });
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [r]: any = await conn.query('INSERT INTO inquiries (student_id, message) VALUES (?,?)', [req.user!.id, d.message]);
+    await conn.query('INSERT INTO inquiry_items (inquiry_id, property_id) VALUES ?', [ids.map(id => [r.insertId, id])]);
+    await conn.commit();
+    res.status(201).json({ id: r.insertId });
+  } catch (e) { await conn.rollback(); throw e; } finally { conn.release(); }
 }));
 
 studentRouter.get('/student/inquiries', ah(async (req, res) => {
@@ -104,4 +113,40 @@ studentRouter.post('/student/inquiries/seen', ah(async (req, res) => {
 studentRouter.get('/student/inquiries/unread', ah(async (req, res) => {
   const [r] = await q('SELECT COUNT(*) AS n FROM inquiry_items ii JOIN inquiries i ON i.id=ii.inquiry_id WHERE i.student_id=? AND ii.reply IS NOT NULL AND ii.seen_by_student=0', [req.user!.id]);
   res.json({ n: Number(r.n) });
+}));
+
+// ----- Novedades: inmuebles nuevos que coinciden con lo que busco y bajas de precio en favoritos -----
+// Usa la ubicación pública: con la exacta, variando el radio de la solicitud se podría deducir dónde está el inmueble
+async function alerts(uid: number) {
+  const fresh = await q(`SELECT DISTINCT p.* FROM rental_requests r
+      JOIN users me ON me.id=r.student_id
+      LEFT JOIN universities un ON un.id=r.near_university_id
+      JOIN properties p ON p.status='published' AND p.published_at > COALESCE(me.alerts_seen_at, NOW() - INTERVAL 14 DAY)
+    WHERE r.student_id=? AND r.active=1 AND ${OWNER_ACTIVE}
+      AND ${matchSql('p.public_lat', 'p.public_lng')}
+    ORDER BY p.published_at DESC LIMIT 30`, [uid]);
+  const drops = await q(`SELECT p.*, f.price_at_save AS old_price FROM favorites f JOIN properties p ON p.id=f.property_id
+    WHERE f.user_id=? AND p.status='published' AND ${OWNER_ACTIVE} AND f.price_at_save IS NOT NULL AND p.price_month < f.price_at_save
+    ORDER BY f.created_at DESC`, [uid]);
+  return { fresh, drops };
+}
+
+studentRouter.get('/student/alerts', ah(async (req, res) => {
+  const { fresh, drops } = await alerts(req.user!.id);
+  res.json({
+    fresh: (await enrich(fresh)).map(publicProperty),
+    drops: (await enrich(drops)).map((p: any) => ({ ...publicProperty(p), old_price: Number(p.old_price) })),
+  });
+}));
+
+studentRouter.get('/student/alerts/count', ah(async (req, res) => {
+  const { fresh, drops } = await alerts(req.user!.id);
+  res.json({ n: fresh.length + drops.length });
+}));
+
+// Marca como vistas: lo publicado hasta ahora deja de ser "nuevo" y el precio actual pasa a ser la referencia
+studentRouter.post('/student/alerts/seen', ah(async (req, res) => {
+  await exec('UPDATE users SET alerts_seen_at=NOW() WHERE id=?', [req.user!.id]);
+  await exec('UPDATE favorites f JOIN properties p ON p.id=f.property_id SET f.price_at_save=p.price_month WHERE f.user_id=?', [req.user!.id]);
+  res.json({ ok: true });
 }));

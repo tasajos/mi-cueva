@@ -1,20 +1,55 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type Property, type University } from '../api';
-import { PropCard, useFavorites } from './Home';
+import { PropCard } from './Home';
 import { Empty, FC, Icon, TYPE, money, toast, toastError, confirmDialog } from '../ui';
 
 export function Favoritos() {
+  // La página mantiene su propia lista: todo lo que trae /student/favorites es favorito, y al quitar uno sale de la lista
   const [items, setItems] = useState<Property[] | null>(null);
-  const { favs, toggle } = useFavorites();
   useEffect(() => { api<Property[]>('/student/favorites').then(setItems).catch(e => toastError(e.message)); }, []);
-  const shown = (items || []).filter(p => favs.size === 0 || favs.has(p.id));
+  const remove = async (p: Property) => {
+    try { await api(`/student/favorites/${p.id}`, { method: 'DELETE' }); setItems(xs => (xs || []).filter(x => x.id !== p.id)); toast('Quitado de favoritos'); }
+    catch (e: any) { toastError(e.message); }
+  };
   return (
     <div className="page">
       <h1>Mis favoritos</h1>
-      {items && shown.length === 0 ? <Empty icon="heart">Aún no guardaste lugares. Toca el corazón en cualquier anuncio.<Link className="btn" to="/">Buscar cuartos</Link></Empty>
-        : <div className="list">{shown.map((p, i) => <PropCard key={p.id} p={p} idx={i} fav={favs.has(p.id)} onFav={toggle} />)}</div>}
+      {items && items.length === 0 ? <Empty icon="heart">Aún no guardaste lugares. Toca el corazón en cualquier anuncio.<Link className="btn" to="/">Buscar cuartos</Link></Empty>
+        : <div className="list">{(items || []).map((p, i) => <PropCard key={p.id} p={p} idx={i} fav onFav={remove} />)}</div>}
     </div>
+  );
+}
+
+type Drop = Property & { old_price: number };
+/** Novedades: inmuebles nuevos que coinciden con mis solicitudes activas y favoritos que bajaron de precio. */
+function Novedades() {
+  const [a, setA] = useState<{ fresh: Property[]; drops: Drop[] } | null>(null);
+  useEffect(() => {
+    api<{ fresh: Property[]; drops: Drop[] }>('/student/alerts').then(r => {
+      setA(r);
+      // Lo mostrado deja de contar como nuevo (el contador del menú se actualiza al cambiar de página)
+      if (r.fresh.length || r.drops.length) api('/student/alerts/seen', { method: 'POST' }).catch(() => {});
+    }).catch(() => {});
+  }, []);
+  if (!a || (!a.fresh.length && !a.drops.length)) return null;
+  return (
+    <section className="novedades">
+      {a.fresh.length > 0 && <>
+        <h2><Icon n="bell" s={18} />Nuevos para ti <span className="badge">{a.fresh.length}</span></h2>
+        <p className="note" style={{ margin: 0 }}>Publicados desde tu última visita y coinciden con lo que buscas.</p>
+        <div className="list">{a.fresh.map((p, i) => <PropCard key={p.id} p={p} idx={i} />)}</div>
+      </>}
+      {a.drops.length > 0 && <>
+        <h2><Icon n="heart" s={18} />Bajaron de precio</h2>
+        {a.drops.map(p => (
+          <Link className="lrow drop" key={p.id} to={`/inmueble/${p.id}`}>
+            <div className="grow"><b>{p.title}</b><span className="muted">{TYPE[p.type]} · {p.city}</span></div>
+            <span className="old">{money(p.old_price)}</span><b className="new">{money(p.price_month)}</b>
+          </Link>
+        ))}
+      </>}
+    </section>
   );
 }
 
@@ -40,7 +75,8 @@ export function Solicitudes() {
   return (
     <div className="page">
       <h1>Lo que busco</h1>
-      <p className="muted" style={{ margin: 0 }}>Cuenta qué necesitas. Los propietarios con un lugar que coincide verán tu pedido y tu WhatsApp (si lo pusiste en tu perfil) para escribirte.</p>
+      <p className="muted" style={{ margin: 0 }}>Cuenta qué necesitas. Los propietarios con un lugar que coincide verán tu pedido y tu WhatsApp (si lo pusiste en tu perfil) para escribirte. Cuando se publique algo que coincide, te avisamos aquí.</p>
+      <Novedades />
       {!f && <button className="btn terra" style={{ alignSelf: 'flex-start' }} type="button" onClick={() => setF({ ...R0 })}><Icon n="plus" />Nueva solicitud</button>}
       {f && (
         <form className="form box" onSubmit={save}>

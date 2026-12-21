@@ -5,7 +5,8 @@ import { z } from 'zod';
 import { q, exec } from '../db';
 import { ah, HttpError } from '../util';
 import { requireRole } from '../auth';
-import { enrich } from './common';
+import { enrich, REPORT_LABEL } from './common';
+import { deleteProperty } from '../photos';
 
 export const adminRouter = Router();
 // El especialista solo puede crear y editar universidades; todo lo demás es del superadmin
@@ -14,7 +15,7 @@ adminRouter.use('/admin', (req, res, next) =>
   (/^\/universities(\/\d+)?$/.test(req.path) && (req.method === 'POST' || req.method === 'PUT') ? adminOEspecialista : soloAdmin)(req, res, next));
 
 adminRouter.get('/admin/properties', ah(async (req, res) => {
-  const status = z.enum(['pending', 'published', 'paused', 'rented', 'rejected', 'draft', 'all']).default('pending').parse(req.query.status ?? 'pending');
+  const status = z.enum(['pending', 'published', 'paused', 'rented', 'rejected', 'blocked', 'draft', 'all']).default('pending').parse(req.query.status ?? 'pending');
   const rows = await q(`SELECT p.*, u.full_name AS owner_name, u.email AS owner_email,
       (SELECT COUNT(*) FROM contact_clicks c WHERE c.property_id=p.id) AS clicks
     FROM properties p JOIN users u ON u.id=p.owner_id ${status === 'all' ? '' : 'WHERE p.status=?'} ORDER BY p.updated_at DESC LIMIT 300`, status === 'all' ? [] : [status]);
@@ -22,16 +23,62 @@ adminRouter.get('/admin/properties', ah(async (req, res) => {
 }));
 
 adminRouter.patch('/admin/properties/:id', ah(async (req, res) => {
-  const d = z.object({ action: z.enum(['approve', 'reject', 'pause']), reason: z.string().trim().max(255).optional() }).parse(req.body);
-  if (d.action === 'reject' && !d.reason) throw new HttpError(400, 'Escribe el motivo del rechazo.');
-  const status = { approve: 'published', reject: 'rejected', pause: 'paused' }[d.action];
-  const r = await exec('UPDATE properties SET status=?, reject_reason=? WHERE id=?', [status, d.action === 'reject' ? d.reason : null, Number(req.params.id)]);
-  if (!r.affectedRows) throw new HttpError(404, 'Inmueble no encontrado.');
-  res.json({ ok: true, status });
+  // 'block' (antes 'pause') deja el anuncio en 'blocked': el propietario no puede volver a publicarlo por su cuenta
+  const d = z.object({ action: z.enum(['approve', 'reject', 'block', 'pause']), reason: z.string().trim().max(255).optional() }).parse(req.body);
+  const action = d.action === 'pause' ? 'block' : d.action;
+  if (action === 'reject' && !d.reason) throw new HttpError(400, 'Escribe el motivo del rechazo.');
+  if (action === 'block' && !d.reason) throw new HttpError(400, 'Escribe el motivo del bloqueo. Lo verá el propietario.');
+  const r = await setPropertyStatus(Number(req.params.id), action, d.reason);
+  if (!r) throw new HttpError(404, 'Inmueble no encontrado.');
+  res.json({ ok: true, status: r });
 }));
 
+/** Cambia el estado por moderación. Devuelve el estado nuevo o null si el inmueble no existe. */
+async function setPropertyStatus(id: number, action: 'approve' | 'reject' | 'block', reason?: string) {
+  const status = { approve: 'published', reject: 'rejected', block: 'blocked' }[action];
+  // published_at = primera aprobación (lo usan las novedades del estudiante); una re-aprobación tras editar no cuenta como nuevo
+  const r = await exec(`UPDATE properties SET
+      published_at=IF(?='published' AND published_at IS NULL, NOW(), published_at),
+      last_confirmed_at=IF(?='published', NOW(), last_confirmed_at),
+      status=?, reject_reason=? WHERE id=?`, [status, status, status, action === 'approve' ? null : reason ?? null, id]);
+  return r.affectedRows ? status : null;
+}
+
 adminRouter.delete('/admin/properties/:id', ah(async (req, res) => {
-  await exec('DELETE FROM properties WHERE id=?', [Number(req.params.id)]);
+  if (!(await deleteProperty(Number(req.params.id)))) throw new HttpError(404, 'Inmueble no encontrado.');
+  res.json({ ok: true });
+}));
+
+// ----- Denuncias -----
+adminRouter.get('/admin/reports', ah(async (req, res) => {
+  const status = z.enum(['open', 'all']).catch('open').parse(req.query.status ?? 'open');
+  const rows = await q(`SELECT r.id, r.property_id, r.reason, r.comment, r.status, r.resolution, r.created_at, r.resolved_at,
+      p.title, p.city, p.status AS property_status, p.reject_reason, p.owner_id,
+      o.full_name AS owner_name, o.email AS owner_email, o.role AS owner_role, o.status AS owner_status,
+      ru.full_name AS reporter_name, ru.email AS reporter_email,
+      (SELECT COUNT(*) FROM reports x WHERE x.property_id=r.property_id AND x.status='open') AS open_for_property
+    FROM reports r JOIN properties p ON p.id=r.property_id JOIN users o ON o.id=p.owner_id LEFT JOIN users ru ON ru.id=r.user_id
+    ${status === 'open' ? "WHERE r.status='open'" : ''} ORDER BY r.status='open' DESC, r.created_at DESC LIMIT 300`);
+  res.json(rows);
+}));
+
+adminRouter.patch('/admin/reports/:id', ah(async (req, res) => {
+  const d = z.object({ action: z.enum(['dismiss', 'block', 'suspend']), reason: z.string().trim().max(255).optional() }).parse(req.body);
+  const [r] = await q('SELECT r.id, r.property_id, r.reason, p.owner_id, o.role AS owner_role FROM reports r JOIN properties p ON p.id=r.property_id JOIN users o ON o.id=p.owner_id WHERE r.id=?', [Number(req.params.id)]);
+  if (!r) throw new HttpError(404, 'Denuncia no encontrada.');
+  const close = (status: string, where: string, args: any[]) =>
+    exec(`UPDATE reports SET status=?, resolution=?, resolved_by=?, resolved_at=NOW() WHERE ${where}`, [status, d.action, req.user!.id, ...args]);
+  if (d.action === 'dismiss') {
+    await close('dismissed', 'id=?', [r.id]);
+  } else if (d.action === 'block') {
+    await setPropertyStatus(r.property_id, 'block', d.reason || `Denuncia: ${REPORT_LABEL[r.reason]}`);
+    await close('actioned', "property_id=? AND status='open'", [r.property_id]);
+  } else {
+    if (r.owner_id === req.user!.id || r.owner_role === 'admin') throw new HttpError(400, 'No se puede suspender a un administrador desde aquí.');
+    // Suspendido: no puede ingresar y sus anuncios dejan de mostrarse y de recibir contactos
+    await exec("UPDATE users SET status='suspended' WHERE id=?", [r.owner_id]);
+    await close('actioned', "status='open' AND property_id IN (SELECT id FROM properties WHERE owner_id=?)", [r.owner_id]);
+  }
   res.json({ ok: true });
 }));
 
@@ -80,7 +127,8 @@ adminRouter.post('/admin/users/:id/reset-password', ah(async (req, res) => {
   const id = Number(req.params.id);
   if (id === req.user!.id) throw new HttpError(400, 'Para tu propia cuenta usa "Mi perfil y contraseña".');
   const password = crypto.randomBytes(9).toString('base64url');
-  const r = await exec('UPDATE users SET password_hash=? WHERE id=?', [await bcrypt.hash(password, 12), id]);
+  // session_version+1: las sesiones abiertas con la contraseña anterior se cierran
+  const r = await exec('UPDATE users SET password_hash=?, session_version=session_version+1 WHERE id=?', [await bcrypt.hash(password, 12), id]);
   if (!r.affectedRows) throw new HttpError(404, 'Usuario no encontrado.');
   res.json({ password });
 }));
@@ -119,13 +167,15 @@ adminRouter.delete('/admin/universities/:id', ah(async (req, res) => {
 }));
 
 adminRouter.get('/admin/stats', ah(async (_req, res) => {
-  const [props] = await q(`SELECT SUM(status='published') AS published, SUM(status='pending') AS pending, COUNT(*) AS total FROM properties`);
+  const [props] = await q(`SELECT SUM(status='published') AS published, SUM(status='pending') AS pending, SUM(status='blocked') AS blocked, COUNT(*) AS total FROM properties`);
   const users = await q('SELECT role, COUNT(*) AS n FROM users GROUP BY role');
   const [clicks] = await q('SELECT COUNT(*) AS total, SUM(created_at >= NOW() - INTERVAL 30 DAY) AS last30 FROM contact_clicks');
   const [reqs] = await q('SELECT COUNT(*) AS n FROM rental_requests WHERE active=1');
   const [inq] = await q('SELECT COUNT(*) AS total, SUM(reply IS NULL) AS open FROM inquiry_items');
+  const [rep] = await q("SELECT COUNT(*) AS n FROM reports WHERE status='open'");
   res.json({
-    properties: { published: Number(props.published || 0), pending: Number(props.pending || 0), total: Number(props.total || 0) },
+    properties: { published: Number(props.published || 0), pending: Number(props.pending || 0), blocked: Number(props.blocked || 0), total: Number(props.total || 0) },
+    reports: { open: Number(rep.n || 0) },
     users: Object.fromEntries(users.map((u: any) => [u.role, Number(u.n)])),
     clicks: { total: Number(clicks.total || 0), last30: Number(clicks.last30 || 0) },
     activeRequests: Number(reqs.n || 0),

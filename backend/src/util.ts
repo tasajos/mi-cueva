@@ -25,3 +25,38 @@ export function fuzz(lat: number, lng: number) {
 }
 
 export const digits = (s: string) => s.replace(/\D/g, '');
+
+/** Distancia que se muestra al público: en tramos de 50 m (nunca 0). */
+export const roundDist = (m: number) => Math.max(50, Math.round(m / 50) * 50);
+
+/**
+ * Límite de intentos en memoria (Passenger corre un solo proceso). Cuenta el intento antes de hacer el trabajo caro,
+ * así las solicitudes simultáneas también suman. Las entradas vencidas se purgan solas y hay un tope de claves.
+ */
+export class RateLimiter {
+  private m = new Map<string, { n: number; until: number }>();
+  constructor(private max: number, private windowMs: number, private maxKeys = 20000) {
+    setInterval(() => this.purge(), 5 * 60 * 1000).unref();
+  }
+  /** Suma un intento. Devuelve false si la clave ya superó el límite. */
+  hit(key: string) {
+    const now = Date.now();
+    let a = this.m.get(key);
+    if (!a || a.until <= now) {
+      if (this.m.size >= this.maxKeys) this.purge(true);
+      a = { n: 0, until: now + this.windowMs };
+      this.m.set(key, a);
+    }
+    a.n++;
+    return a.n <= this.max;
+  }
+  /** Descuenta un intento (p. ej. un ingreso correcto no debe contar contra la IP). */
+  undo(key: string) { const a = this.m.get(key); if (a && a.n > 0) a.n--; }
+  reset(key: string) { this.m.delete(key); }
+  private purge(force = false) {
+    const now = Date.now();
+    for (const [k, a] of this.m) if (a.until <= now) this.m.delete(k);
+    // Si sigue lleno, descarta las más antiguas (el Map conserva el orden de inserción)
+    if (force) for (const k of this.m.keys()) { if (this.m.size < this.maxKeys) break; this.m.delete(k); }
+  }
+}

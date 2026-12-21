@@ -3,11 +3,13 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, type Property, type University } from '../api';
 import { useAuth } from '../auth';
 import { SearchMap } from '../MapView';
-import { Cover, Empty, FC, Icon, Tags, TYPE, dist, money, toast, walk, toastError } from '../ui';
+import { Cover, Empty, FC, Icon, Tags, TYPE, availableFrom, costSummary, dist, money, needsConfirm, toast, walk, toastError } from '../ui';
 import { SelectToggle } from '../inquiry';
+import { CompareToggle } from '../compare';
 
-interface Filters { pets: boolean; garage: boolean; internet: '' | 'any' | 'own' | 'shared'; water: '' | 'shared' | 'own' | 'included'; transport: boolean; furnished: boolean; bathroom: boolean; type: string; maxPrice: string; gender: string; radius: number }
-const F0: Filters = { pets: false, garage: false, internet: '', water: '', transport: false, furnished: false, bathroom: false, type: '', maxPrice: '', gender: '', radius: 1500 };
+type Sort = 'dist' | 'price' | 'total';
+interface Filters { pets: boolean; garage: boolean; internet: '' | 'any' | 'own' | 'shared'; water: '' | 'shared' | 'own' | 'included'; transport: boolean; furnished: boolean; bathroom: boolean; type: string; maxPrice: string; gender: string; radius: number; sort: Sort }
+const F0: Filters = { pets: false, garage: false, internet: '', water: '', transport: false, furnished: false, bathroom: false, type: '', maxPrice: '', gender: '', radius: 1500, sort: 'dist' };
 const load = <T,>(k: string, d: T): T => { try { const v = sessionStorage.getItem(k); return v ? { ...d, ...JSON.parse(v) } : d; } catch { return d; } };
 
 const SLIDES = [
@@ -41,6 +43,9 @@ function Carousel() {
 }
 
 export function PropCard({ p, idx, hot, onHover, fav, onFav }: { p: Property; idx: number; hot?: boolean; onHover?: (id: number | null) => void; fav?: boolean; onFav?: (p: Property) => void }) {
+  const live = p.status === undefined || p.status === 'published';
+  const { extra, total } = costSummary(p);
+  const from = availableFrom(p);
   return (
     <Link to={`/inmueble/${p.id}`} className={`card${hot ? ' hot' : ''}`} style={{ ['--i' as any]: idx }}
       onMouseEnter={() => onHover?.(p.id)} onMouseLeave={() => onHover?.(null)}>
@@ -52,8 +57,13 @@ export function PropCard({ p, idx, hot, onHover, fav, onFav }: { p: Property; id
       <div className="cbody">
         <h3>{p.title}</h3>
         <div className="meta"><span><Icon n="home" s={15} />{TYPE[p.type]}</span>{p.distance_m != null && <span><Icon n="pin" s={15} />{dist(p.distance_m)} · {walk(p.distance_m)}</span>}</div>
+        {(extra > 0 || from || needsConfirm(p)) && <div className="meta">
+          {extra > 0 && <span title="Alquiler más los gastos que informó el propietario"><Icon n="wallet" s={15} />≈ {money(total)}/mes con gastos</span>}
+          {from && <span className="avail"><Icon n="cal" s={15} />{from}</span>}
+          {needsConfirm(p) && <span className="stale">Por confirmar</span>}
+        </div>}
         <Tags p={p} />
-        {p.status === undefined || p.status === 'published' ? <SelectToggle p={p} /> : null}
+        {live && <div className="cacts"><SelectToggle p={p} /><CompareToggle p={p} /></div>}
       </div>
     </Link>
   );
@@ -112,8 +122,10 @@ export default function Home() {
     if (f.furnished) qs.set('furnished', '1'); if (f.bathroom) qs.set('bathroom', '1');
     if (f.internet) qs.set('internet', f.internet); if (f.water) qs.set('water', f.water);
     if (f.type) qs.set('type', f.type); if (f.maxPrice) qs.set('maxPrice', f.maxPrice); if (f.gender) qs.set('gender', f.gender);
+    if (f.sort !== 'dist') qs.set('sort', f.sort);
     let alive = true;
-    api<Property[]>('/properties?' + qs).then(r => alive && setItems(r)).catch(e => { toastError(e.message); setItems([]); });
+    // Si una búsqueda vieja falla después de otra nueva, no debe vaciar los resultados actuales
+    api<Property[]>('/properties?' + qs).then(r => alive && setItems(r)).catch(e => { if (!alive) return; toastError(e.message); setItems([]); });
     return () => { alive = false; };
   }, [center?.[0], center?.[1], JSON.stringify(f)]); // eslint-disable-line
 
@@ -123,7 +135,7 @@ export default function Home() {
   };
   const cities = useMemo(() => [...new Set(unis.map(u => u.city))], [unis]);
   const set = (p: Partial<Filters>) => setF(x => ({ ...x, ...p }));
-  const active = JSON.stringify({ ...f, radius: 0 }) !== JSON.stringify({ ...F0, radius: 0 });
+  const active = JSON.stringify({ ...f, radius: 0, sort: 'dist' }) !== JSON.stringify({ ...F0, radius: 0 });
 
   return (
     <>
@@ -161,7 +173,7 @@ export default function Home() {
       <div className="fpanel" role="toolbar" aria-label="Filtros">
         <div className="fhead">
           <span className="ft"><Icon n="grid" s={16} />Filtra a tu medida</span>
-          {active && <button className="fclear" type="button" onClick={() => setF({ ...F0, radius: f.radius })}><Icon n="x" s={14} />Limpiar filtros</button>}
+          {active && <button className="fclear" type="button" onClick={() => setF({ ...F0, radius: f.radius, sort: f.sort })}><Icon n="x" s={14} />Limpiar filtros</button>}
         </div>
         <div className="chips">
         <button className="chip" style={FC.garage} aria-pressed={f.garage} onClick={() => set({ garage: !f.garage })}><span className="dot"><Icon n="car" s={16} /></span>Garaje</button>
@@ -177,6 +189,7 @@ export default function Home() {
         <label className="sel"><span className="si"><Icon n="bolt" s={15} /></span><span className="sl">Hasta</span><select value={f.maxPrice} onChange={e => set({ maxPrice: e.target.value })}><option value="">Sin límite</option>{[500, 800, 1000, 1500, 2000, 3000].map(n => <option key={n} value={n}>{money(n)}</option>)}</select></label>
         <label className="sel"><span className="si"><Icon n="users" s={15} /></span><span className="sl">Para</span><select value={f.gender} onChange={e => set({ gender: e.target.value })}><option value="">Todos</option><option value="women">Mujeres</option><option value="men">Varones</option></select></label>
         <label className="sel"><span className="si"><Icon n="pin" s={15} /></span><span className="sl">Radio</span><select value={f.radius} onChange={e => set({ radius: Number(e.target.value) })}>{[500, 1000, 1500, 2000, 3000].map(n => <option key={n} value={n}>{n < 1000 ? `${n} m` : `${n / 1000} km`}</option>)}</select></label>
+        <label className="sel"><span className="si"><Icon n="list" s={15} /></span><span className="sl">Ordenar</span><select value={f.sort} onChange={e => set({ sort: e.target.value as Sort })}><option value="dist">Más cerca</option><option value="price">Menor alquiler</option><option value="total">Menor costo total</option></select></label>
         </div>
       </div>
 

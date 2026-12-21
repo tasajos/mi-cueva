@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode, type CSSProperties } from 'react';
-import type { Property, PType } from './api';
+import type { CostKey, Property, PType } from './api';
 
 /* ---------- Íconos (trazo simple, 24x24) ---------- */
 const paths: Record<string, string> = {
@@ -39,6 +39,10 @@ const paths: Record<string, string> = {
   camera: 'M4 8h3l2-3h6l2 3h3v12H4Z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z',
   cap: 'M2 9l10-5 10 5-10 5Z M6 11v5c3 2 9 2 12 0v-5 M22 9v6',
   key: 'M14 10a4 4 0 1 0-1.2 2.8L21 21 M17 17l2-2',
+  flag: 'M5 21V4 M5 4h12l-2.5 4L17 12H5',
+  cols: 'M4 5h6v14H4Z M14 5h6v14h-6Z',
+  cal: 'M4 6h16v14H4Z M4 10h16 M8 3v4 M16 3v4',
+  wallet: 'M4 7h15a1 1 0 0 1 1 1v11H5a1 1 0 0 1-1-1Z M4 7l11-3v3 M16 13h.01',
 };
 export function Icon({ n, s = 20, w = 2, style }: { n: string; s?: number; w?: number; style?: CSSProperties }) {
   return (
@@ -117,7 +121,37 @@ export function LogoMark({ s = 38 }: { s?: number }) {
 
 /* ---------- Etiquetas ---------- */
 export const TYPE: Record<PType, string> = { room: 'Cuarto', shared_room: 'Cuarto compartido', studio: 'Monoambiente', apartment: 'Departamento' };
-export const STATUS: Record<string, string> = { draft: 'Borrador', pending: 'En revisión', published: 'Publicado', paused: 'Pausado', rented: 'Alquilado', rejected: 'Rechazado' };
+export const STATUS: Record<string, string> = { draft: 'Borrador', pending: 'En revisión', published: 'Publicado', paused: 'Pausado', rented: 'Alquilado', rejected: 'Rechazado', blocked: 'Bloqueado por el equipo' };
+export const COSTS: [CostKey, string][] = [['cost_electricity', 'Luz'], ['cost_water', 'Agua'], ['cost_internet', 'Internet'], ['cost_fees', 'Expensas']];
+
+/* ---------- Disponibilidad y confirmación de anuncios ---------- */
+export const CONFIRM_DAYS = 30, EXPIRE_DAYS = 45;
+/** 'AAAA-MM-DD' como fecha local (sin corrimiento de zona horaria). */
+const ymd = (s: string) => { const [y, m, d] = s.slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
+export const fechaLarga = (s: string) => ymd(s).toLocaleDateString('es-BO', { day: 'numeric', month: 'short', year: 'numeric' });
+/** "Disponible desde 1 mar 2027" si la fecha es futura; null si ya está disponible. */
+export const availableFrom = (p: Pick<Property, 'available_from'>) => {
+  if (!p.available_from) return null;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  return ymd(p.available_from) > today ? `Disponible desde ${fechaLarga(p.available_from)}` : null;
+};
+/** Días desde que el propietario confirmó que sigue disponible. */
+export const daysSinceConfirm = (p: Pick<Property, 'last_confirmed_at'>) =>
+  p.last_confirmed_at ? Math.floor((Date.now() - new Date(p.last_confirmed_at).getTime()) / 86400000) : 0;
+/**
+ * Costo mensual estimado: alquiler + gastos informados (0 = incluido). El agua 'included' cuenta como incluida
+ * y sin internet no hay gasto de internet. missing: gastos que el propietario no informó.
+ */
+export function costSummary(p: Property) {
+  const rows = COSTS.filter(([k]) => !(k === 'cost_internet' && p.internet === 'none')).map(([k, label]) => {
+    const v = p[k] == null ? null : Number(p[k]);
+    return { k, label, v, inc: v === 0 || (k === 'cost_water' && p.water === 'included') };
+  });
+  const extra = rows.reduce((a, r) => a + (!r.inc && r.v ? r.v : 0), 0);
+  const missing = rows.filter(r => !r.inc && r.v == null).map(r => r.label.toLowerCase());
+  return { rows, extra, missing, total: Number(p.price_month) + extra, entry: Number(p.price_month) + Number(p.deposit || 0) };
+}
+export const needsConfirm =(p: Pick<Property, 'last_confirmed_at' | 'status'>) => p.status === 'published' && daysSinceConfirm(p) >= CONFIRM_DAYS;
 export const GARAGE: Record<string, string> = { none: 'Sin garaje', car: 'Garaje para auto', motorcycle: 'Garaje para moto', both: 'Garaje auto y moto' };
 export const INTERNET: Record<string, string> = { none: 'Sin internet', own: 'Internet propio', shared: 'Internet compartido' };
 export const WATER: Record<string, string> = { own: 'Agua propia', shared: 'Agua compartida', included: 'Agua incluida' };
