@@ -4,6 +4,7 @@ import type { CostKey, Property, PType } from './api';
 /* ---------- Íconos (trazo simple, 24x24) ---------- */
 const paths: Record<string, string> = {
   mail: 'M4 6h16v12H4z M4 7l8 6 8-6',
+  down: 'M6 9l6 6 6-6',
   chat: 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z M8.5 12h.01 M12 12h.01 M15.5 12h.01',
   users: 'M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20 M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z M20 20v-1.5a3.5 3.5 0 0 0-2.5-3.4 M15.5 4.2a3.5 3.5 0 0 1 0 6.6',
   send: 'M21 3 10 14 M21 3l-7 18-4-7-7-4 18-7Z',

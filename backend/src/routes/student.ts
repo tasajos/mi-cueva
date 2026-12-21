@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { q, exec, pool } from '../db';
 import { ah, HttpError } from '../util';
 import { requireRole } from '../auth';
+import { cleanRich, richToText } from '../richtext';
 import { enrich, matchSql, publicProperty } from './common';
 
 export const studentRouter = Router();
@@ -78,15 +79,19 @@ studentRouter.delete('/student/requests/:id', ah(async (req, res) => {
 studentRouter.post('/student/inquiries', ah(async (req, res) => {
   const d = z.object({
     property_ids: z.array(z.coerce.number().int().positive()).min(1).max(5),
-    message: z.string().trim().min(5, 'Escribe tu consulta.').max(1000),
+    message: z.string().max(8000),
   }).parse(req.body);
+  const message = cleanRich(d.message);
+  const len = richToText(message).length;
+  if (len < 5) throw new HttpError(400, 'Escribe tu consulta.');
+  if (len > 1000) throw new HttpError(400, 'Tu consulta es muy larga (máximo 1000 caracteres).');
   const ids = [...new Set(d.property_ids)];
   const ok = await q(`SELECT p.id FROM properties p WHERE p.id IN (?) AND p.status='published' AND ${OWNER_ACTIVE}`, [ids]);
   if (ok.length !== ids.length) throw new HttpError(400, 'Alguno de los inmuebles ya no está disponible.');
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [r]: any = await conn.query('INSERT INTO inquiries (student_id, message) VALUES (?,?)', [req.user!.id, d.message]);
+    const [r]: any = await conn.query('INSERT INTO inquiries (student_id, message) VALUES (?,?)', [req.user!.id, message]);
     await conn.query('INSERT INTO inquiry_items (inquiry_id, property_id) VALUES ?', [ids.map(id => [r.insertId, id])]);
     await conn.commit();
     res.status(201).json({ id: r.insertId });
@@ -101,7 +106,7 @@ studentRouter.get('/student/inquiries', ah(async (req, res) => {
       (SELECT url FROM property_photos ph WHERE ph.property_id=p.id ORDER BY sort_order, id LIMIT 1) AS cover
     FROM inquiry_items ii JOIN properties p ON p.id=ii.property_id JOIN users u ON u.id=p.owner_id
     WHERE ii.inquiry_id IN (?) ORDER BY ii.id`, [inqs.map((i: any) => i.id)]);
-  res.json(inqs.map((i: any) => ({ ...i, items: items.filter((x: any) => x.inquiry_id === i.id) })));
+  res.json(inqs.map((i: any) => ({ ...i, message: cleanRich(i.message), items: items.filter((x: any) => x.inquiry_id === i.id).map((x: any) => ({ ...x, reply: x.reply ? cleanRich(x.reply) : null })) })));
 }));
 
 // Marca como vistas las respuestas (para el contador del menú)

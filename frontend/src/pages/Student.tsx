@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, type Property, type University } from '../api';
 import { PropCard } from './Home';
 import { Empty, FC, Icon, TYPE, money, toast, toastError, confirmDialog } from '../ui';
+import { Avatar, RichText } from '../RichText';
 
 export function Favoritos() {
   // La página mantiene su propia lista: todo lo que trae /student/favorites es favorito, y al quitar uno sale de la lista
@@ -121,27 +122,36 @@ export function MisConsultas() {
   return (
     <div className="page">
       <h1>Mis consultas</h1>
-      <p className="muted" style={{ marginTop: -8 }}>Elige hasta 5 inmuebles con el botón <b>Consultar</b> y pregunta a todos a la vez. Aquí ves lo que responde cada propietario.</p>
-      {rows && rows.length === 0 && <Empty icon="chat">Todavía no enviaste consultas.<Link className="btn" to="/">Buscar cuartos</Link></Empty>}
-      {(rows || []).map(i => (
-        <div className="inq" key={i.id}>
-          <div className="ihead"><span>Enviada el {fecha(i.created_at)} a {i.items.length} {i.items.length === 1 ? 'propietario' : 'propietarios'}</span>
-            <span>{i.items.filter((x: any) => x.reply).length} de {i.items.length} respondieron</span></div>
-          <div className="bubble me"><small>Tu mensaje</small>{i.message}</div>
-          {i.items.map((x: any) => (
-            <div className="iitem" key={x.id}>
-              <Link to={`/inmueble/${x.property_id}`} className="thumb">{x.cover ? <img src={x.cover} alt="" /> : null}</Link>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <Link to={`/inmueble/${x.property_id}`}><b>{x.title}</b></Link><span className="muted">{TYPE[x.type as keyof typeof TYPE]} · {money(x.price_month)}</span>
-                  {x.reply ? <span className="answered"><Icon n="check" s={14} />Respondió</span> : <span className="pending">Esperando respuesta</span>}
+      <p className="muted" style={{ marginTop: -8 }}>Aquí conversas con los propietarios. Elige hasta 5 inmuebles con el botón <b>Consultar</b>, escribe una sola vez y cada propietario te responde por separado.</p>
+      {rows && rows.length === 0 && <Empty icon="chat">Todavía no le has escrito a ningún propietario. Cuando veas un cuarto que te guste, pregunta con confianza: no te compromete a nada.<Link className="btn" to="/">Buscar cuartos</Link></Empty>}
+      {(rows || []).map(i => {
+        const n = i.items.length, done = i.items.filter((x: any) => x.reply).length;
+        return (
+          <section className="cv" key={i.id}>
+            <header className="cvhead">
+              <div><b>Tu consulta</b><span>{fecha(i.created_at)} · para {n} {n === 1 ? 'propietario' : 'propietarios'}</span></div>
+              {done === n ? <span className="answered"><Icon n="check" s={14} />{n === 1 ? 'Ya te respondió' : 'Ya te respondieron todos'}</span>
+                : done ? <span className="pending">{done} de {n} ya respondieron</span>
+                : <span className="pending">Esperando respuesta</span>}
+            </header>
+            <div className="cvbody">
+              <div className="cvrow me"><div className="cvbub me"><small>Tú escribiste</small><RichText html={i.message} /></div></div>
+              {i.items.map((x: any) => (
+                <div className="cvthread" key={x.id}>
+                  <Link to={`/inmueble/${x.property_id}`} className="cvprop">
+                    <span className="thumb">{x.cover ? <img src={x.cover} alt="" /> : <Icon n="home" s={18} />}</span>
+                    <span className="tx"><b>{x.title}</b><small>{TYPE[x.type as keyof typeof TYPE]} · {money(x.price_month)} al mes</small></span>
+                    <Icon n="right" s={16} />
+                  </Link>
+                  {x.reply
+                    ? <div className="cvrow"><Avatar name={x.owner_name} kind="owner" /><div className="cvbub them"><small>{x.owner_name} · {fecha(x.replied_at)}</small><RichText html={x.reply} /></div></div>
+                    : <div className="cvwait"><span className="cvdots" aria-hidden="true"><i /><i /><i /></span>{x.owner_name ? `${x.owner_name.split(' ')[0]} todavía no responde.` : 'Todavía no hay respuesta.'} Te avisaremos aquí apenas escriba.</div>}
                 </div>
-                {x.reply && <div className="bubble them"><small>{x.owner_name} · {fecha(x.replied_at)}</small>{x.reply}</div>}
-              </div>
+              ))}
             </div>
-          ))}
-        </div>
-      ))}
+          </section>
+        );
+      })}
     </div>
   );
 }

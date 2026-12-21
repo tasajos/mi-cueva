@@ -29,6 +29,10 @@ function navFor(role?: string): NavItem[] {
   return [...base, { to: '/ingresar?modo=registro&rol=owner', label: 'Publicar mi cuarto', icon: 'plus' }];
 }
 
+const ROLE_LABEL: Record<string, string> = { student: 'Estudiante', owner: 'Propietario', specialist: 'Especialista', admin: 'Administrador' };
+const ROLE_ICON: Record<string, string> = { student: 'cap', owner: 'key', specialist: 'star', admin: 'shield' };
+const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() || '').join('') || '?';
+
 function Header() {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
@@ -50,30 +54,36 @@ function Header() {
   };
   return (
     <>
-      <header className="top"><div className="wrap bar">
+      <header className={`top${user ? ` role-${user.role}` : ''}`}><div className="wrap bar">
         <Link className="logo" to="/" aria-label="Micueva, inicio"><LogoMark /><span>mi<em>cueva</em></span></Link>
         <nav className="topnav" aria-label="Principal">
-          {items.map(i => <NavLink key={i.to} to={i.to} end>{i.label}{badge(i)}</NavLink>)}
+          {items.map(i => <NavLink key={i.to} to={i.to} end><Icon n={i.icon} s={17} />{i.label}{badge(i)}</NavLink>)}
         </nav>
         {cmp.length > 0 && <NavLink className="cmpchip" to="/comparar" title="Comparar los inmuebles elegidos"><Icon n="cols" s={16} />Comparar<span>{cmp.length}</span></NavLink>}
         {user ? (
           <div className="menu">
-            <button className="who" type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}>
-              <span>{user.full_name.split(' ')[0]}</span><i aria-hidden="true"><Icon n="user" s={16} /></i>
+            <button className={`who role-${user.role}`} type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} aria-haspopup="menu">
+              <span className="ava" aria-hidden="true">{initials(user.full_name)}</span>
+              <span className="whotx"><b>{user.full_name.split(' ')[0]}</b><small><Icon n={ROLE_ICON[user.role] || 'user'} s={12} w={2.4} />{ROLE_LABEL[user.role] || user.role}</small></span>
+              <Icon n="down" s={16} />
             </button>
             {open && (
-              <div className="pop">
-                <span className="note" style={{ padding: '6px 12px' }}>{user.email}</span>
-                <Link to="/perfil">Mi perfil y contraseña</Link>
-                <button type="button" onClick={async () => { await logout(); nav('/'); }}>Cerrar sesión</button>
+              <div className={`pop role-${user.role}`} role="menu">
+                <div className="pophead">
+                  <span className="ava lg" aria-hidden="true">{initials(user.full_name)}</span>
+                  <div><b>{user.full_name}</b><span className="note">{user.email}</span></div>
+                </div>
+                <div className="popline"><span className="navrole"><Icon n={ROLE_ICON[user.role] || 'user'} s={13} w={2.4} />Entraste como {ROLE_LABEL[user.role] || user.role}</span></div>
+                <Link to="/perfil"><Icon n="user" s={16} />Mi perfil y contraseña</Link>
+                <button type="button" onClick={async () => { await logout(); nav('/'); }}><Icon n="logout" s={16} />Cerrar sesión</button>
               </div>
             )}
           </div>
         ) : (
-          <Link className="who" to="/ingresar"><span>Ingresar</span><i aria-hidden="true">→</i></Link>
+          <Link className="who guest" to="/ingresar"><span className="whotx"><b>Ingresar</b></span><Icon n="right" s={16} /></Link>
         )}
       </div></header>
-      <nav className="botnav" aria-label="Principal móvil">
+      <nav className={`botnav${user ? ` role-${user.role}` : ''}`} aria-label="Principal móvil">
         {items.slice(0, 4).map(i => <NavLink key={i.to} to={i.to} end><Icon n={i.icon} s={20} />{i.label}{badge(i)}</NavLink>)}
       </nav>
     </>

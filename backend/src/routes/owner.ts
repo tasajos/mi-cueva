@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { q, exec, pool } from '../db';
 import { ah, HttpError, fuzz, digits } from '../util';
 import { requireRole } from '../auth';
+import { cleanRich, richToText } from '../richtext';
 import { config } from '../config';
 import { enrich, matchSql, transitLinesAt } from './common';
 import { deleteProperty, removeFile } from '../photos';
@@ -222,7 +223,7 @@ ownerRouter.get('/owner/inquiries', ah(async (req, res) => {
     FROM inquiry_items ii JOIN inquiries i ON i.id=ii.inquiry_id JOIN properties p ON p.id=ii.property_id
     JOIN users s ON s.id=i.student_id LEFT JOIN universities un ON un.id=s.university_id
     WHERE p.owner_id=? ORDER BY (ii.reply IS NULL) DESC, i.created_at DESC LIMIT 300`, [req.user!.id]);
-  res.json(rows);
+  res.json(rows.map((r: any) => ({ ...r, message: cleanRich(r.message), reply: r.reply ? cleanRich(r.reply) : null })));
 }));
 
 ownerRouter.get('/owner/inquiries/open', ah(async (req, res) => {
@@ -231,7 +232,10 @@ ownerRouter.get('/owner/inquiries/open', ah(async (req, res) => {
 }));
 
 ownerRouter.post('/owner/inquiries/:id/reply', ah(async (req, res) => {
-  const { reply } = z.object({ reply: z.string().trim().min(2, 'Escribe tu respuesta.').max(1500) }).parse(req.body);
+  const reply = cleanRich(z.object({ reply: z.string().max(10000) }).parse(req.body).reply);
+  const len = richToText(reply).length;
+  if (len < 2) throw new HttpError(400, 'Escribe tu respuesta.');
+  if (len > 1500) throw new HttpError(400, 'Tu respuesta es muy larga (máximo 1500 caracteres).');
   const r = await exec(`UPDATE inquiry_items ii JOIN properties p ON p.id=ii.property_id
     SET ii.reply=?, ii.replied_at=NOW(), ii.seen_by_student=0 WHERE ii.id=? AND p.owner_id=?`, [reply, Number(req.params.id), req.user!.id]);
   if (!r.affectedRows) throw new HttpError(404, 'Consulta no encontrada.');

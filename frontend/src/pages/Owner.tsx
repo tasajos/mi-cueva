@@ -4,6 +4,7 @@ import L from 'leaflet';
 import { MapContainer, Marker, useMapEvents } from 'react-leaflet';
 import { api, type Amenity, type CostKey, type Photo, type Property, type Transport, type University } from '../api';
 import { useAuth } from '../auth';
+import { Avatar, RichEditor, RichText, para, richLength } from '../RichText';
 import { BaseLayers, FlyTo, PlaceSearch } from '../MapView';
 import { COSTS, CONFIRM_DAYS, Cover, EXPIRE_DAYS, Empty, FC, NoPhoto, GARAGE, Icon, STATUS, TRANSPORT, TYPE, WaIcon, availableFrom, daysSinceConfirm, money, needsConfirm, toast, b, toastError, confirmDialog } from '../ui';
 
@@ -428,36 +429,59 @@ export function Coincidencias() {
 
 const fechaC = (d: string) => new Date(d).toLocaleString('es-BO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
+const SUGERENCIAS = [
+  '¡Hola! Gracias por escribir. Sí, el inmueble sigue disponible.',
+  'Con gusto te lo muestro. ¿Qué día y a qué hora te queda bien para visitarlo?',
+  'Cualquier otra duda, escríbeme con confianza.',
+];
+
 export function Consultas() {
   const [rows, setRows] = useState<any[] | null>(null);
   const [draft, setDraft] = useState<Record<number, string>>({});
+  const [busy, setBusy] = useState<number | null>(null);
   const load = () => api<any[]>('/owner/inquiries').then(setRows).catch(e => toastError(e.message));
   useEffect(() => { load(); }, []);
-  const reply = async (id: number) => {
-    try { await api(`/owner/inquiries/${id}/reply`, { body: { reply: draft[id] || '' } }); toast('Respuesta enviada'); setDraft(d => ({ ...d, [id]: '' })); load(); }
-    catch (e: any) { toastError(e.message); }
+  const reply = async (id: number, name: string) => {
+    setBusy(id);
+    try { await api(`/owner/inquiries/${id}/reply`, { body: { reply: draft[id] || '' } }); toast(`¡Listo! ${name} ya puede ver tu respuesta.`); setDraft(d => ({ ...d, [id]: '' })); await load(); }
+    catch (e: any) { toastError(e.message); } finally { setBusy(null); }
   };
   const open = (rows || []).filter(r => !r.reply).length;
   return (
     <div className="page">
       <h1>Consultas de estudiantes</h1>
-      <p className="muted" style={{ marginTop: -8 }}>{open ? `Tienes ${open} ${open === 1 ? 'consulta' : 'consultas'} sin responder.` : 'Estás al día con tus respuestas.'} El estudiante ve tu respuesta en su cuenta.</p>
-      {rows && rows.length === 0 && <Empty icon="chat">Aún no recibiste consultas. Aparecerán aquí cuando un estudiante pida información de tus inmuebles.</Empty>}
-      {(rows || []).map(r => (
-        <div className="inq" key={r.id}>
-          <div className="ihead">
-            <span><b style={{ color: 'var(--ink)' }}>{r.student_name}</b>{r.university_name ? ` · ${r.university_name}` : ''} · {fechaC(r.created_at)}</span>
-            {r.reply ? <span className="answered"><Icon n="check" s={14} />Respondida</span> : <span className="pending">Sin responder</span>}
-          </div>
-          <span className="note">Sobre <Link to={`/inmueble/${r.property_id}`}><b>{r.property_title}</b></Link>{r.compared_with > 1 ? ` · lo está comparando con ${r.compared_with - 1} ${r.compared_with - 1 === 1 ? 'opción más' : 'opciones más'}` : ''}</span>
-          <div className="bubble them"><small>Consulta</small>{r.message}</div>
-          {r.reply ? <div className="bubble me"><small>Tu respuesta · {fechaC(r.replied_at)}</small>{r.reply}</div>
-            : <div className="replybox">
-                <textarea className="in" rows={2} maxLength={1500} placeholder="Escribe tu respuesta…" value={draft[r.id] || ''} onChange={e => setDraft(d => ({ ...d, [r.id]: e.target.value }))} />
-                <button className="btn" type="button" disabled={(draft[r.id] || '').trim().length < 2} onClick={() => reply(r.id)}><Icon n="send" s={18} />Responder</button>
-              </div>}
-        </div>
-      ))}
+      <p className="muted" style={{ marginTop: -8 }}>{open
+        ? `${open === 1 ? 'Hay 1 estudiante esperando' : `Hay ${open} estudiantes esperando`} tu respuesta. Una respuesta pronta y cordial suele terminar en una visita.`
+        : rows && rows.length ? '¡Estás al día! Ya respondiste todas tus consultas.' : 'Aquí conversas con los estudiantes interesados en tus inmuebles.'}</p>
+      {rows && rows.length === 0 && <Empty icon="chat">Todavía no tienes consultas. Apenas un estudiante te escriba por alguno de tus inmuebles, la verás aquí.</Empty>}
+      {(rows || []).map(r => {
+        const first = (r.student_name || 'El estudiante').split(' ')[0];
+        const n = richLength(draft[r.id] || '');
+        return (
+          <section className="cv" key={r.id}>
+            <header className="cvhead">
+              <div className="cvwho"><Avatar name={r.student_name} kind="student" />
+                <div><b>{r.student_name}</b><span>{r.university_name ? `${r.university_name} · ` : ''}{fechaC(r.created_at)}</span></div></div>
+              {r.reply ? <span className="answered"><Icon n="check" s={14} />Respondida</span> : <span className="pending">Espera tu respuesta</span>}
+            </header>
+            <div className="cvctx"><Icon n="home" s={15} /><span>Pregunta por <Link to={`/inmueble/${r.property_id}`}><b>{r.property_title}</b></Link>{r.compared_with > 1 ? ` · también consultó por ${r.compared_with - 1} ${r.compared_with - 1 === 1 ? 'inmueble más' : 'inmuebles más'}` : ''}</span></div>
+            <div className="cvbody">
+              <div className="cvrow"><div className="cvbub them"><small>{first} escribió</small><RichText html={r.message} /></div></div>
+              {r.reply
+                ? <div className="cvrow me"><div className="cvbub me"><small>Tu respuesta · {fechaC(r.replied_at)}</small><RichText html={r.reply} /></div></div>
+                : <div className="cvreply">
+                    <div className="cvsug"><span>Para empezar:</span>
+                      {SUGERENCIAS.map(t => <button key={t} type="button" onClick={() => setDraft(d => ({ ...d, [r.id]: (d[r.id] || '') + para(t) }))}>{t}</button>)}
+                    </div>
+                    <RichEditor label={`Tu respuesta para ${first}`} placeholder={`Escríbele a ${first}. Puedes resaltar lo importante o armar una lista.`}
+                      maxLength={1500} value={draft[r.id] || ''} onChange={h => setDraft(d => ({ ...d, [r.id]: h }))} />
+                    <div className="cvsend"><span className="note">{first} verá tu respuesta en su cuenta.</span>
+                      <button className="btn" type="button" disabled={busy === r.id || n < 2 || n > 1500} onClick={() => reply(r.id, first)}><Icon n="send" s={18} />{busy === r.id ? 'Enviando…' : 'Enviar respuesta'}</button></div>
+                  </div>}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }
