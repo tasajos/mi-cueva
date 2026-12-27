@@ -21,8 +21,10 @@ export function MisInmuebles() {
   useEffect(() => { load(); }, []);
   // 409: el equipo cambió el estado mientras tanto (p. ej. lo bloqueó); se recarga para mostrar el actual
   const status = async (p: Property, s: string) => { try { await api(`/owner/properties/${p.id}/status`, { method: 'PATCH', body: { status: s } }); load(); } catch (e: any) { toastError(e.message); if (e.status === 409) load(); } };
+  const conVisitas = (p: Property) => p.upcoming_visits ? ` ${p.upcoming_visits === 1 ? 'La visita agendada se cancelará y avisaremos al estudiante.' : `Las ${p.upcoming_visits} visitas agendadas se cancelarán y avisaremos a los estudiantes.`}` : '';
+  const alquilado = async (p: Property) => { if (p.upcoming_visits && !(await confirmDialog({ title: '¿Ya se alquiló?', message: `"${p.title}" deja de mostrarse.${conVisitas(p)}`, ok: 'Sí, ya se alquiló' }))) return; status(p, 'rented'); };
   const confirmar = async (p: Property) => { try { await api(`/owner/properties/${p.id}/confirm`, { method: 'POST' }); toast('¡Gracias! Confirmaste que sigue disponible.'); load(); } catch (e: any) { toastError(e.message); } };
-  const del = async (p: Property) => { if (!(await confirmDialog({ title: '¿Eliminar este inmueble?', message: `"${p.title}" se borrará con sus fotos. No se puede deshacer.`, ok: 'Eliminar', danger: true }))) return; await api(`/owner/properties/${p.id}`, { method: 'DELETE' }); toast('Eliminado'); load(); };
+  const del = async (p: Property) => { if (!(await confirmDialog({ title: '¿Eliminar este inmueble?', message: `"${p.title}" se borrará con sus fotos. No se puede deshacer.${conVisitas(p)}`, ok: 'Eliminar', danger: true }))) return; await api(`/owner/properties/${p.id}`, { method: 'DELETE' }); toast('Eliminado'); load(); };
   const all = items || [];
   const count = (s: string) => s === 'all' ? all.length : all.filter(p => p.status === s).length;
   const shown = flt === 'all' ? all : all.filter(p => p.status === flt);
@@ -82,6 +84,7 @@ export function MisInmuebles() {
                 <span><Icon n="eye" s={15} />{p.views || 0} vistas</span>
                 <span><Icon n="camera" s={15} />{p.photos.length} {p.photos.length === 1 ? 'foto' : 'fotos'}</span>
                 {availableFrom(p) && <span><Icon n="cal" s={15} />{availableFrom(p)}</span>}
+                {!!p.upcoming_visits && <span><Icon n="cal" s={15} />{p.upcoming_visits} {p.upcoming_visits === 1 ? 'visita' : 'visitas'}</span>}
               </div>
               {p.status === 'rejected' && p.reject_reason && <span className="onote bad">Motivo: {p.reject_reason}. Corrige y guarda para volver a revisión.</span>}
               {p.status === 'blocked' && <span className="onote bad">Bloqueado por el equipo de Micueva{p.reject_reason ? `: ${p.reject_reason}` : ''}. No se muestra a los estudiantes. Escríbenos si crees que es un error.</span>}
@@ -93,9 +96,10 @@ export function MisInmuebles() {
             </div>
             <div className="ofoot">
               <Link className="btn sm ghost" to={`/propietario/editar/${p.id}`}>Editar</Link>
+              {['published', 'paused', 'pending'].includes(p.status) && <Link className="btn sm ghost" to={`/propietario/visitas?inmueble=${p.id}`}>Horario de visitas</Link>}
               {p.status === 'published' && <button className={`btn sm${needsConfirm(p) ? '' : ' ghost'}`} type="button" title={`Confirma cada ${CONFIRM_DAYS} días que el lugar aún se alquila`} onClick={() => confirmar(p)}><Icon n="check" s={15} />Sigue disponible</button>}
               {p.status === 'published' && <button className="btn sm ghost" type="button" onClick={() => status(p, 'paused')}>Pausar</button>}
-              {p.status === 'published' && <button className="btn sm ghost" type="button" onClick={() => status(p, 'rented')}>Ya se alquiló</button>}
+              {p.status === 'published' && <button className="btn sm ghost" type="button" onClick={() => alquilado(p)}>Ya se alquiló</button>}
               {(p.status === 'paused' || p.status === 'rented') && <button className="btn sm" type="button" onClick={() => status(p, 'published')}>Volver a publicar</button>}
               <button className="btn sm danger icon" type="button" title="Eliminar" aria-label="Eliminar" onClick={() => del(p)}><Icon n="x" s={16} /></button>
             </div>

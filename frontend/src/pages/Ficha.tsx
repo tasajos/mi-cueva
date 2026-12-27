@@ -9,6 +9,7 @@ import { Cover, FC, GARAGE, GENDER, INTERNET, Icon, STATUS, TRANSPORT, TYPE, WAT
 import { SelectToggle } from '../inquiry';
 import { CompareSection } from '../CompareTable';
 import { LineasCerca } from './Transporte';
+import { AgendarVisita } from './Visitas';
 
 const REASONS: [string, string][] = [
   ['fake', 'Anuncio falso o engañoso'], ['price', 'El precio es distinto al publicado'], ['rented', 'Ya está alquilado'],
@@ -149,6 +150,7 @@ export default function Ficha() {
           <div className="big">{money(p.price_month)}<span className="muted" style={{ fontSize: 16, fontWeight: 600 }}> /mes</span></div>
           <div className="owner"><span className="av">{(p.owner_name || 'P')[0]}</span><div><b>{p.owner_name || 'Propietario'}</b><div className="note">Propietario · responde por WhatsApp</div></div></div>
           {published && <button className="btn wa" type="button" onClick={contact}><WaIcon />Escribir por WhatsApp</button>}
+          {published && !mine && <AgendarVisita p={p} />}
           {published && <SelectToggle p={p} big />}
           {published && <a className="seltog cmp big" href="#comparar" onClick={e => { e.preventDefault(); document.getElementById('comparar')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}><Icon n="cols" s={15} />Comparar con otros</a>}
           <div style={{ display: 'flex', gap: 8 }}>

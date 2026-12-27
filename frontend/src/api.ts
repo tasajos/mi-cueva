@@ -29,6 +29,8 @@ export interface Property {
   cost_electricity?: number | null; cost_water?: number | null; cost_internet?: number | null; cost_fees?: number | null; total_month?: number;
   created_at: string; updated_at: string; distance_m?: number | null; owner_name?: string; owner_email?: string;
   photos: Photo[]; amenities: Amenity[]; transport: Transport[]; isFavorite?: boolean;
+  /** Solo en «Mis inmuebles»: visitas agendadas que aún no pasaron. */
+  upcoming_visits?: number;
   transit_lines?: number; transit_near?: { id: string; ref: string; name: string; kind: string; distance_m: number }[];
   /** Solo en el comparador, con una universidad elegida: cómo llegar desde la zona pública. */
   commute?: Commute;

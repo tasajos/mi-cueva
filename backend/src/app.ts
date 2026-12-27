@@ -10,6 +10,7 @@ import { authRouter } from './routes/auth';
 import { ownerRouter } from './routes/owner';
 import { studentRouter } from './routes/student';
 import { adminRouter } from './routes/admin';
+import { visitsRouter } from './routes/visits';
 
 export function createApp() {
   const app = express();
@@ -34,7 +35,7 @@ export function createApp() {
   }
   app.use(loadUser);
   const api = express.Router();
-  api.use(publicRouter, authRouter, ownerRouter, studentRouter, adminRouter);
+  api.use(publicRouter, authRouter, visitsRouter, ownerRouter, studentRouter, adminRouter);
   // La API responde en /api/... y también en /... (Passenger puede montar la app en /api y quitar o no el prefijo)
   app.use('/api', api);
   // Frontend compilado (React). Si WEB_DIR existe, Node sirve también el sitio y las rutas del SPA.

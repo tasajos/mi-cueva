@@ -7,6 +7,7 @@ import { ah, HttpError, waOptional } from '../util';
 import { requireRole } from '../auth';
 import { enrich, REPORT_LABEL } from './common';
 import { deleteProperty } from '../photos';
+import { cancelUpcoming } from '../visits';
 
 export const adminRouter = Router();
 // El especialista solo puede crear y editar universidades; todo lo demás es del superadmin
@@ -42,6 +43,8 @@ adminRouter.patch('/admin/properties/:id', ah(async (req, res) => {
   res.json({ ok: true, status: r });
 }));
 
+const RETIRED = 'El equipo de Micueva retiró este anuncio.';
+
 /**
  * Cambia el estado por moderación. Devuelve el estado nuevo o null si el inmueble no existe
  * (o si se pasó expectedUpdatedAt y el anuncio cambió desde entonces).
@@ -54,6 +57,8 @@ async function setPropertyStatus(id: number, action: 'approve' | 'reject' | 'blo
       last_confirmed_at=IF(?='published', NOW(), last_confirmed_at),
       status=?, reject_reason=? WHERE id=?${expectedUpdatedAt ? ' AND updated_at=?' : ''}`,
     [status, status, status, action === 'approve' ? null : reason ?? null, id, ...(expectedUpdatedAt ? [expectedUpdatedAt] : [])]);
+  // Un anuncio bloqueado puede ser peligroso: nadie debe ir a la visita que tenía agendada
+  if (r.affectedRows && action === 'block') await cancelUpcoming('property_id', id, 'team', RETIRED);
   return r.affectedRows ? status : null;
 }
 
@@ -91,6 +96,7 @@ adminRouter.patch('/admin/reports/:id', ah(async (req, res) => {
     // Suspendido: no puede ingresar y sus anuncios dejan de mostrarse y de recibir contactos.
     // session_version+1: las sesiones abiertas no vuelven a valer si después se reactiva la cuenta
     await exec("UPDATE users SET status='suspended', session_version=session_version+1 WHERE id=?", [r.owner_id]);
+    await cancelUpcoming('owner_id', r.owner_id, 'team', RETIRED);
     await close('actioned', "status='open' AND property_id IN (SELECT id FROM properties WHERE owner_id=?)", [r.owner_id]);
   }
   res.json({ ok: true });
@@ -140,6 +146,10 @@ adminRouter.patch('/admin/users/:id', ah(async (req, res) => {
       session_version=session_version+IF((? IS NOT NULL AND status<>?) OR (? IS NOT NULL AND role<>?), 1, 0),
       status=COALESCE(?, status), role=COALESCE(?, role) WHERE id=?`, [st, st, role, role, st, role, id]);
   if (!r.affectedRows) throw new HttpError(404, 'Usuario no encontrado.');
+  if (d.status === 'suspended') {
+    await cancelUpcoming('owner_id', id, 'team', RETIRED);
+    await cancelUpcoming('student_id', id, 'team', 'La cuenta del estudiante ya no está activa.');
+  }
   res.json({ ok: true });
 }));
 
@@ -206,10 +216,12 @@ adminRouter.get('/admin/stats', ah(async (_req, res) => {
   const [clicks] = await q('SELECT COUNT(*) AS total, SUM(created_at >= NOW() - INTERVAL 30 DAY) AS last30 FROM contact_clicks');
   const [reqs] = await q('SELECT COUNT(*) AS n FROM rental_requests WHERE active=1');
   const [inq] = await q('SELECT COUNT(*) AS total, SUM(reply IS NULL) AS open FROM inquiry_items');
+  const [vis] = await q("SELECT COUNT(*) AS n FROM visits WHERE created_at >= NOW() - INTERVAL 30 DAY");
   const [rep] = await q("SELECT COUNT(*) AS n FROM reports WHERE status='open'");
   res.json({
     properties: { published: Number(props.published || 0), pending: Number(props.pending || 0), blocked: Number(props.blocked || 0), total: Number(props.total || 0) },
     reports: { open: Number(rep.n || 0) },
+    visits: { last30: Number(vis.n || 0) },
     users: Object.fromEntries(users.map((u: any) => [u.role, Number(u.n)])),
     clicks: { total: Number(clicks.total || 0), last30: Number(clicks.last30 || 0) },
     activeRequests: Number(reqs.n || 0),

@@ -256,6 +256,7 @@ export default function Admin() {
     { k: 'Especialistas', v: s.users.specialist || 0, i: 'star', c: 'violet', go: () => setTab('usr') },
     { k: 'Consultas sin responder', v: s.inquiries?.open || 0, i: 'chat', c: 'rose' },
     { k: 'Contactos WhatsApp (30 días)', v: s.clicks.last30, i: 'bolt', c: 'teal' },
+    { k: 'Visitas agendadas (30 días)', v: s.visits?.last30 || 0, i: 'cal', c: 'violet' },
   ] : [];
   return (
     <div className="page">

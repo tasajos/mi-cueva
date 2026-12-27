@@ -12,6 +12,7 @@ import { cleanRich, richToText } from '../richtext';
 import { config } from '../config';
 import { enrich, matchSql, transitLinesAt } from './common';
 import { deleteProperty, removeFile } from '../photos';
+import { NOW_BO, cancelUpcoming } from '../visits';
 
 export const ownerRouter = Router();
 ownerRouter.use('/owner', requireRole('owner', 'specialist', 'admin'));
@@ -65,7 +66,8 @@ async function saveRelations(conn: any, id: number, d: z.infer<typeof propSchema
 }
 
 ownerRouter.get('/owner/properties', ah(async (req, res) => {
-  const rows = await q(`SELECT p.*, (SELECT COUNT(*) FROM contact_clicks c WHERE c.property_id=p.id) AS clicks
+  const rows = await q(`SELECT p.*, (SELECT COUNT(*) FROM contact_clicks c WHERE c.property_id=p.id) AS clicks,
+    (SELECT COUNT(*) FROM visits v WHERE v.property_id=p.id AND v.status='booked' AND v.starts_at > ${NOW_BO}) AS upcoming_visits
     FROM properties p WHERE p.owner_id=? ORDER BY p.created_at DESC`, [req.user!.id]);
   res.json(await enrich(rows));
 }));
@@ -153,6 +155,8 @@ ownerRouter.patch('/owner/properties/:id/status', ah(async (req, res) => {
   // AND status=?: si el equipo lo bloqueó (o pasó a revisión) después de leerlo, no se revierte
   const r = await exec('UPDATE properties SET status=?, last_confirmed_at=IF(?,NOW(),last_confirmed_at) WHERE id=? AND status=?', [status, status === 'published', p.id, p.status]);
   if (!r.affectedRows) throw new HttpError(409, CHANGED_MSG);
+  // Pausar conserva las visitas agendadas (suele ser momentáneo); alquilarlo las cancela y avisa a los estudiantes
+  if (status === 'rented') await cancelUpcoming('property_id', p.id, 'owner', 'El lugar ya se alquiló.');
   res.json({ ok: true, status });
 }));
 
@@ -166,7 +170,7 @@ ownerRouter.post('/owner/properties/:id/confirm', ah(async (req, res) => {
 
 ownerRouter.delete('/owner/properties/:id', ah(async (req, res) => {
   const p = await ownProperty(Number(req.params.id), req.user!);
-  await deleteProperty(p.id);
+  await deleteProperty(p.id, p.owner_id === req.user!.id ? 'owner' : 'team');
   res.json({ ok: true });
 }));
 
