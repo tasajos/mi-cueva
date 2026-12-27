@@ -6,7 +6,7 @@ import { api, type Amenity, type CostKey, type Photo, type Property, type Transp
 import { useAuth } from '../auth';
 import { Avatar, RichEditor, RichText, para, richLength } from '../RichText';
 import { BaseLayers, FlyTo, PlaceSearch } from '../MapView';
-import { COSTS, CONFIRM_DAYS, Cover, EXPIRE_DAYS, Empty, FC, NoPhoto, GARAGE, Icon, STATUS, TRANSPORT, TYPE, WaIcon, availableFrom, daysSinceConfirm, money, needsConfirm, toast, b, toastError, confirmDialog } from '../ui';
+import { COSTS, CONFIRM_DAYS, Cover, EXPIRE_DAYS, Empty, FC, NoPhoto, GARAGE, Icon, STATUS, TRANSPORT, TYPE, WaIcon, availableFrom, daysSinceConfirm, fechaLarga, money, needsConfirm, toast, b, toastError, confirmDialog } from '../ui';
 
 /* ================= Mis inmuebles ================= */
 const FILTERS: [string, string][] = [['all', 'Todos'], ['published', 'Publicados'], ['pending', 'En revisión'], ['paused', 'Pausados'], ['rented', 'Alquilados'], ['rejected', 'Rechazados'], ['blocked', 'Bloqueados']];
@@ -19,7 +19,8 @@ export function MisInmuebles() {
   const [flt, setFlt] = useState('all');
   const load = () => api<Property[]>('/owner/properties').then(setItems).catch(e => toastError(e.message));
   useEffect(() => { load(); }, []);
-  const status = async (p: Property, s: string) => { try { await api(`/owner/properties/${p.id}/status`, { method: 'PATCH', body: { status: s } }); load(); } catch (e: any) { toastError(e.message); } };
+  // 409: el equipo cambió el estado mientras tanto (p. ej. lo bloqueó); se recarga para mostrar el actual
+  const status = async (p: Property, s: string) => { try { await api(`/owner/properties/${p.id}/status`, { method: 'PATCH', body: { status: s } }); load(); } catch (e: any) { toastError(e.message); if (e.status === 409) load(); } };
   const confirmar = async (p: Property) => { try { await api(`/owner/properties/${p.id}/confirm`, { method: 'POST' }); toast('¡Gracias! Confirmaste que sigue disponible.'); load(); } catch (e: any) { toastError(e.message); } };
   const del = async (p: Property) => { if (!(await confirmDialog({ title: '¿Eliminar este inmueble?', message: `"${p.title}" se borrará con sus fotos. No se puede deshacer.`, ok: 'Eliminar', danger: true }))) return; await api(`/owner/properties/${p.id}`, { method: 'DELETE' }); toast('Eliminado'); load(); };
   const all = items || [];
@@ -114,15 +115,26 @@ type Form = {
   water: Property['water']; furnished: boolean; private_bathroom: boolean; gender_policy: Property['gender_policy']; min_months: number; rules: string;
   amenities: number[]; transport: Transport[]; available_from: string;
 } & Record<CostKey, Cost>;
-const costIn = (v: number | null | undefined): Cost => v == null ? '' : Number(v) === 0 ? 'inc' : String(Math.round(Number(v)));
+// Sin redondear: un importe con decimales (cargado por la API) no cambia solo por abrir y guardar el anuncio
+const costIn = (v: number | null | undefined): Cost => v == null ? '' : Number(v) === 0 ? 'inc' : String(Number(v));
 const costOut = (c: Cost) => c === '' ? null : c === 'inc' ? 0 : Number(c);
-/** Lo que un estafador cambiaría: si cambia en un anuncio aprobado, vuelve a revisión (igual que en la API). */
+/** Gastos tal como se envían a la API: el agua incluida cuenta 0 y sin internet no hay gasto de internet. */
+const costsOut = (f: Form): Record<CostKey, number | null> => ({
+  cost_electricity: costOut(f.cost_electricity), cost_water: f.water === 'included' ? 0 : costOut(f.cost_water),
+  cost_internet: f.internet === 'none' ? null : costOut(f.cost_internet), cost_fees: costOut(f.cost_fees),
+});
+/** Transporte tal como se envía (sin filas vacías) y normalizado para comparar sin importar el orden. */
+const transportOut = (ts: Transport[]) => ts.filter(t => t.name.trim()).map(t => ({ ...t, name: t.name.trim(), distance_m: t.distance_m || null }));
+const transportKey = (ts: Transport[]) => transportOut(ts).map(t => JSON.stringify([t.kind, t.name, t.distance_m])).sort().join('|');
+/** Lo que un estafador cambiaría: si cambia en un anuncio aprobado, vuelve a revisión (igual que en la API, owner.ts). */
 const sensitiveChanged = (a: Form, z: Form) => {
   const t = (s: string) => s.trim();
   const ll = (n: number | null) => n == null ? '' : n.toFixed(6);
+  const ca = costsOut(a), cz = costsOut(z);
   return t(a.title) !== t(z.title) || t(a.description) !== t(z.description) || Number(a.price_month) !== Number(z.price_month)
-    || t(a.address) !== t(z.address) || t(a.public_zone) !== t(z.public_zone) || a.whatsapp.replace(/\D/g, '') !== z.whatsapp.replace(/\D/g, '')
-    || t(a.rules) !== t(z.rules) || ll(a.lat) !== ll(z.lat) || ll(a.lng) !== ll(z.lng);
+    || Number(a.deposit || 0) !== Number(z.deposit || 0) || (Object.keys(ca) as CostKey[]).some(k => ca[k] !== cz[k])
+    || t(a.address) !== t(z.address) || t(a.public_zone) !== t(z.public_zone) || t(a.city) !== t(z.city) || a.whatsapp.replace(/\D/g, '') !== z.whatsapp.replace(/\D/g, '')
+    || t(a.rules) !== t(z.rules) || ll(a.lat) !== ll(z.lat) || ll(a.lng) !== ll(z.lng) || transportKey(a.transport) !== transportKey(z.transport);
 };
 
 function CostField({ label, value, onChange }: { label: string; value: Cost; onChange: (c: Cost) => void }) {
@@ -192,7 +204,7 @@ export function Publicar() {
   useEffect(() => {
     api<University[]>('/universities').then(setUnis); api<Amenity[]>('/amenities').then(setAms);
     if (id) api<Property>(`/owner/properties/${id}`).then(p => {
-      const loaded: Form = { title: p.title, description: p.description || '', type: p.type, price_month: String(Math.round(p.price_month)), deposit: p.deposit ? String(Math.round(p.deposit)) : '',
+      const loaded: Form = { title: p.title, description: p.description || '', type: p.type, price_month: String(Number(p.price_month)), deposit: p.deposit ? String(Number(p.deposit)) : '',
         address: p.address || '', public_zone: p.public_zone || '', city: p.city, lat: Number(p.lat), lng: Number(p.lng), whatsapp: p.whatsapp || '', garage: p.garage, pets_allowed: b(p.pets_allowed),
         internet: p.internet, water: p.water, furnished: b(p.furnished), private_bathroom: b(p.private_bathroom), gender_policy: p.gender_policy, min_months: p.min_months,
         rules: p.rules || '', amenities: p.amenities.map(a => a.id), transport: p.transport.map(t => ({ kind: t.kind, name: t.name, distance_m: t.distance_m })),
@@ -222,15 +234,12 @@ export function Publicar() {
 
   const save = async () => {
     for (const s of [0, 1]) { const e = check(s); if (e) { setErr(e); setStep(s); return; } }
-    // Aviso antes de guardar: en un anuncio aprobado, cambiar contacto, textos, ubicación o precio lo devuelve a revisión
+    // Aviso antes de guardar: en un anuncio aprobado, cambiar contacto, textos, ubicación, precio o gastos lo devuelve a revisión
     if (pid && orig && st && !isAdmin && LIVE.includes(st.status) && sensitiveChanged(orig, f)
-      && !(await confirmDialog({ title: 'Estos cambios pasan por revisión', message: 'Cambiaste el título, la descripción, el precio, la dirección, la zona, el WhatsApp o las reglas. El anuncio dejará de mostrarse hasta que el equipo de Micueva lo apruebe (suele ser rápido).', ok: 'Guardar y enviar a revisión' }))) return;
+      && !(await confirmDialog({ title: 'Estos cambios pasan por revisión', message: 'Cambiaste el título, la descripción, el precio, la garantía, los gastos, la dirección, la zona, la ciudad, el WhatsApp, las reglas o el transporte. El anuncio dejará de mostrarse hasta que el equipo de Micueva lo apruebe (suele ser rápido).', ok: 'Guardar y enviar a revisión' }))) return;
     setBusy(true); setErr('');
     const body = { ...f, price_month: Number(f.price_month), deposit: f.deposit ? Number(f.deposit) : null, description: f.description || null, rules: f.rules || null,
-      available_from: f.available_from || null,
-      cost_electricity: costOut(f.cost_electricity), cost_water: f.water === 'included' ? 0 : costOut(f.cost_water),
-      cost_internet: f.internet === 'none' ? null : costOut(f.cost_internet), cost_fees: costOut(f.cost_fees),
-      transport: f.transport.filter(t => t.name.trim()).map(t => ({ ...t, distance_m: t.distance_m || null })) };
+      available_from: f.available_from || null, ...costsOut(f), transport: transportOut(f.transport) };
     try {
       if (pid) {
         const r = await api<{ status: Property['status'] }>(`/owner/properties/${pid}`, { method: 'PUT', body });
@@ -272,7 +281,7 @@ export function Publicar() {
         <p className="muted">{STEP_SUB[step]}</p>
       </div>
       {st?.status === 'blocked' && <div className="err">Este anuncio fue <b>bloqueado por el equipo de Micueva</b>{st.reason ? `: ${st.reason}` : ''}. Puedes corregirlo, pero solo el equipo puede volver a publicarlo.</div>}
-      {st && LIVE.includes(st.status) && !isAdmin && <p className="note" style={{ margin: 0 }}><Icon n="shield" s={14} /> Anuncio aprobado: si cambias el título, la descripción, el precio, la ubicación, el WhatsApp, las reglas o subes fotos, vuelve a revisión.</p>}
+      {st && LIVE.includes(st.status) && !isAdmin && <p className="note" style={{ margin: 0 }}><Icon n="shield" s={14} /> Anuncio aprobado: si cambias el título, la descripción, el precio, la garantía, los gastos, la ubicación, el WhatsApp, las reglas, el transporte o subes fotos, vuelve a revisión.</p>}
       <ol className="stepper">{STEPS.map((s, i) => {
         const can = i < 3 || !!pid;
         return <li key={s} className={i < step ? 'done' : i === step ? 'cur' : ''}>
@@ -415,7 +424,8 @@ export function Coincidencias() {
           <div className="lrow" key={i}>
             <span className="av">{r.student_name[0]}</span>
             <div className="grow"><b>{r.student_name}</b>
-              <span className="muted">{r.type ? TYPE[r.type as keyof typeof TYPE] : 'Cualquier tipo'}{r.max_price ? ` hasta ${money(r.max_price)}` : ''}{r.university_name ? ` · cerca de ${r.university_name}` : ''}</span>
+              <span className="muted">{r.type ? TYPE[r.type as keyof typeof TYPE] : 'Cualquier tipo'}{r.max_price ? ` hasta ${money(r.max_price)}` : ''}{r.university_name ? ` · cerca de ${r.university_name}` : ''}
+                {r.move_by ? ` · se muda antes del ${fechaLarga(r.move_by)}` : ''}{r.max_months ? ` · contrato de hasta ${r.max_months} ${r.max_months === 1 ? 'mes' : 'meses'}` : ''}</span>
               {r.notes && <span className="note">“{r.notes}”</span>}
               <span className="note">Coincide con: <Link to={`/inmueble/${r.property_id}`}>{r.property_title}</Link></span></div>
             {r.student_whatsapp ? <a className="btn sm wa" href={`https://wa.me/${r.student_whatsapp}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noopener"><WaIcon s={18} />Escribir</a>

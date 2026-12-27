@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type Property, type University } from '../api';
 import { PropCard } from './Home';
-import { Empty, FC, Icon, TYPE, money, toast, toastError, confirmDialog } from '../ui';
+import { Empty, FC, Icon, TYPE, fechaLarga, money, toast, toastError, confirmDialog } from '../ui';
 import { Avatar, RichText } from '../RichText';
 
 export function Favoritos() {
@@ -29,8 +29,10 @@ function Novedades() {
   useEffect(() => {
     api<{ fresh: Property[]; drops: Drop[] }>('/student/alerts').then(r => {
       setA(r);
-      // Lo mostrado deja de contar como nuevo (el contador del menú se actualiza al cambiar de página)
-      if (r.fresh.length || r.drops.length) api('/student/alerts/seen', { method: 'POST' }).catch(() => {});
+      // Solo lo mostrado deja de contar como nuevo (el contador del menú se actualiza al cambiar de página): hasta el
+      // published_at mayor de la lista y los favoritos con baja que aparecen aquí
+      const until = r.fresh.reduce<string | null>((m, p) => p.published_at && (!m || new Date(p.published_at) > new Date(m)) ? p.published_at : m, null);
+      if (r.fresh.length || r.drops.length) api('/student/alerts/seen', { body: { fresh_until: until, drop_ids: r.drops.map(p => p.id) } }).catch(() => {});
     }).catch(() => {});
   }, []);
   if (!a || (!a.fresh.length && !a.drops.length)) return null;
@@ -54,8 +56,10 @@ function Novedades() {
   );
 }
 
-interface Req { id?: number; max_price: string; type: string; needs_garage: boolean; has_pets: boolean; needs_internet: boolean; water_pref: string; needs_transport: boolean; near_university_id: string; radius_m: number; notes: string; active: boolean; university_name?: string }
-const R0: Req = { max_price: '', type: '', needs_garage: false, has_pets: false, needs_internet: false, water_pref: 'any', needs_transport: false, near_university_id: '', radius_m: 2000, notes: '', active: true };
+/** move_by: 'AAAA-MM-DD' o '' (cuando sea) · max_months: '' = cualquier contrato. */
+interface Req { id?: number; max_price: string; type: string; needs_garage: boolean; has_pets: boolean; needs_internet: boolean; water_pref: string; needs_transport: boolean; near_university_id: string; radius_m: number; notes: string; active: boolean; move_by: string; max_months: string; university_name?: string }
+const R0: Req = { max_price: '', type: '', needs_garage: false, has_pets: false, needs_internet: false, water_pref: 'any', needs_transport: false, near_university_id: '', radius_m: 2000, notes: '', active: true, move_by: '', max_months: '' };
+const MONTHS = [3, 6, 12];
 
 export function Solicitudes() {
   const [list, setList] = useState<any[]>([]);
@@ -65,7 +69,8 @@ export function Solicitudes() {
   useEffect(() => { load(); api<University[]>('/universities').then(setUnis); }, []);
   const save = async (e: FormEvent) => {
     e.preventDefault(); if (!f) return;
-    const body = { ...f, max_price: f.max_price || null, type: f.type || null, near_university_id: f.near_university_id || null, notes: f.notes || null };
+    const body = { ...f, max_price: f.max_price || null, type: f.type || null, near_university_id: f.near_university_id || null, notes: f.notes || null,
+      move_by: f.move_by || null, max_months: f.max_months ? Number(f.max_months) : null };
     try { f.id ? await api(`/student/requests/${f.id}`, { method: 'PUT', body }) : await api('/student/requests', { body }); toast('Guardado. Los propietarios con lugares que coinciden podrán escribirte.'); setF(null); load(); }
     catch (e: any) { toastError(e.message); }
   };
@@ -86,6 +91,10 @@ export function Solicitudes() {
             <label className="f">Tipo<select value={f.type} onChange={e => setF({ ...f, type: e.target.value })}><option value="">Cualquiera</option>{Object.entries(TYPE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
             <label className="f">Cerca de<select value={f.near_university_id} onChange={e => setF({ ...f, near_university_id: e.target.value })}><option value="">Cualquier zona</option>{unis.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
             <label className="f">Radio<select value={f.radius_m} onChange={e => setF({ ...f, radius_m: Number(e.target.value) })}>{[500, 1000, 2000, 3000, 5000].map(n => <option key={n} value={n}>{n / 1000} km</option>)}</select></label>
+            <label className="f">Me mudo antes del<small>Vacío si te da igual. Solo te mostramos lugares libres para esa fecha.</small>
+              <input className="in" type="date" value={f.move_by} onChange={e => setF({ ...f, move_by: e.target.value })} /></label>
+            <label className="f">Contrato de hasta<small>Descarta los lugares que exigen un contrato más largo.</small>
+              <select value={f.max_months} onChange={e => setF({ ...f, max_months: e.target.value })}><option value="">Cualquier duración</option>{MONTHS.map(n => <option key={n} value={n}>{n} meses</option>)}</select></label>
           </div>
           <div className="toggles">
             {tg('needs_garage', 'Necesito garaje', 'car', FC.garage)}{tg('has_pets', 'Tengo mascota', 'paw', FC.pets)}
@@ -93,17 +102,21 @@ export function Solicitudes() {
           </div>
           <label className="f">Agua<select value={f.water_pref} onChange={e => setF({ ...f, water_pref: e.target.value })}><option value="any">Me da igual</option><option value="own">Propia</option><option value="shared">Compartida</option><option value="included">Incluida</option></select></label>
           <label className="f">Notas<textarea className="in" maxLength={500} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} placeholder="Ej.: entro a clases a las 7, busco lugar tranquilo para estudiar" /></label>
+          <div className="toggles">{tg('active', 'Activa: los propietarios con lugares que coinciden la ven', 'bell', FC.transport)}</div>
           <div style={{ display: 'flex', gap: 8 }}><button className="btn terra">Guardar</button><button className="btn ghost" type="button" onClick={() => setF(null)}>Cancelar</button></div>
         </form>
       )}
       {list.length === 0 && !f ? <Empty icon="bell">Todavía no creaste solicitudes.</Empty> : list.map(r => (
         <div className="lrow" key={r.id}>
           <div className="grow"><b>{r.type ? TYPE[r.type as keyof typeof TYPE] : 'Cualquier tipo'}{r.max_price ? ` hasta ${money(r.max_price)}` : ''}</b>
-            <span className="muted">{r.university_name ? `Cerca de ${r.university_name} (${r.radius_m / 1000} km)` : 'Cualquier zona'}{r.needs_garage ? ' · garaje' : ''}{r.has_pets ? ' · mascota' : ''}{r.needs_internet ? ' · internet' : ''}{r.needs_transport ? ' · transporte' : ''}</span>
-            {r.notes && <span className="note">{r.notes}</span>}</div>
+            <span className="muted">{r.university_name ? `Cerca de ${r.university_name} (${r.radius_m / 1000} km)` : 'Cualquier zona'}{r.needs_garage ? ' · garaje' : ''}{r.has_pets ? ' · mascota' : ''}{r.needs_internet ? ' · internet' : ''}{r.needs_transport ? ' · transporte' : ''}
+              {r.move_by ? ` · me mudo antes del ${fechaLarga(r.move_by)}` : ''}{r.max_months ? ` · contrato de hasta ${r.max_months} meses` : ''}</span>
+            {r.notes && <span className="note">{r.notes}</span>}
+            {!r.active && !r.near_university_id && <span className="note">Pausada. Si elegiste una universidad de referencia y ya no aparece, es porque se quitó de la lista: toca <b>Editar</b>, elige otra y actívala.</span>}</div>
           <span className={`status ${r.active ? 's-published' : 's-paused'}`}>{r.active ? 'Activa' : 'Pausada'}</span>
           <div className="acts">
-            <button className="btn sm ghost" type="button" onClick={() => setF({ ...R0, ...r, max_price: r.max_price ? String(Math.round(r.max_price)) : '', type: r.type || '', near_university_id: r.near_university_id ? String(r.near_university_id) : '', notes: r.notes || '', needs_garage: !!r.needs_garage, has_pets: !!r.has_pets, needs_internet: !!r.needs_internet, needs_transport: !!r.needs_transport, active: !!r.active })}>Editar</button>
+            <button className="btn sm ghost" type="button" onClick={() => setF({ ...R0, ...r, max_price: r.max_price ? String(Math.round(r.max_price)) : '', type: r.type || '', near_university_id: r.near_university_id ? String(r.near_university_id) : '', notes: r.notes || '', needs_garage: !!r.needs_garage, has_pets: !!r.has_pets, needs_internet: !!r.needs_internet, needs_transport: !!r.needs_transport, active: !!r.active,
+              move_by: r.move_by || '', max_months: r.max_months ? String(r.max_months) : '' })}>Editar</button>
             <button className="btn sm danger" type="button" onClick={() => del(r.id)}>Borrar</button>
           </div>
         </div>
@@ -117,7 +130,12 @@ const fecha = (d: string) => new Date(d).toLocaleString('es-BO', { day: 'numeric
 export function MisConsultas() {
   const [rows, setRows] = useState<any[] | null>(null);
   useEffect(() => {
-    api<any[]>('/student/inquiries').then(r => { setRows(r); api('/student/inquiries/seen', { method: 'POST' }).catch(() => {}); }).catch(e => toastError(e.message));
+    api<any[]>('/student/inquiries').then(r => {
+      setRows(r);
+      // Solo las respuestas que se muestran aquí: una que llegue después sigue contando como nueva
+      const ids = r.flatMap((i: any) => i.items).filter((x: any) => x.reply && !x.seen_by_student).map((x: any) => x.id);
+      if (ids.length) api('/student/inquiries/seen', { body: { item_ids: ids } }).catch(() => {});
+    }).catch(e => toastError(e.message));
   }, []);
   return (
     <div className="page">

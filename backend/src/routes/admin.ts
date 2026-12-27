@@ -2,8 +2,8 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { q, exec } from '../db';
-import { ah, HttpError } from '../util';
+import { q, exec, pool } from '../db';
+import { ah, HttpError, waOptional } from '../util';
 import { requireRole } from '../auth';
 import { enrich, REPORT_LABEL } from './common';
 import { deleteProperty } from '../photos';
@@ -24,23 +24,36 @@ adminRouter.get('/admin/properties', ah(async (req, res) => {
 
 adminRouter.patch('/admin/properties/:id', ah(async (req, res) => {
   // 'block' (antes 'pause') deja el anuncio en 'blocked': el propietario no puede volver a publicarlo por su cuenta
-  const d = z.object({ action: z.enum(['approve', 'reject', 'block', 'pause']), reason: z.string().trim().max(255).optional() }).parse(req.body);
+  const d = z.object({
+    action: z.enum(['approve', 'reject', 'block', 'pause']), reason: z.string().trim().max(255).optional(),
+    // updated_at de la versión que revisó el admin: si el propietario la cambió después, no se aplica
+    expected_updated_at: z.coerce.date().optional(),
+  }).parse(req.body);
   const action = d.action === 'pause' ? 'block' : d.action;
   if (action === 'reject' && !d.reason) throw new HttpError(400, 'Escribe el motivo del rechazo.');
   if (action === 'block' && !d.reason) throw new HttpError(400, 'Escribe el motivo del bloqueo. Lo verá el propietario.');
-  const r = await setPropertyStatus(Number(req.params.id), action, d.reason);
-  if (!r) throw new HttpError(404, 'Inmueble no encontrado.');
+  const id = Number(req.params.id);
+  const r = await setPropertyStatus(id, action, d.reason, d.expected_updated_at);
+  if (!r) {
+    if (d.expected_updated_at && (await q('SELECT id FROM properties WHERE id=?', [id])).length)
+      throw new HttpError(409, 'El propietario modificó el anuncio mientras lo revisabas. Vuelve a revisarlo.');
+    throw new HttpError(404, 'Inmueble no encontrado.');
+  }
   res.json({ ok: true, status: r });
 }));
 
-/** Cambia el estado por moderación. Devuelve el estado nuevo o null si el inmueble no existe. */
-async function setPropertyStatus(id: number, action: 'approve' | 'reject' | 'block', reason?: string) {
+/**
+ * Cambia el estado por moderación. Devuelve el estado nuevo o null si el inmueble no existe
+ * (o si se pasó expectedUpdatedAt y el anuncio cambió desde entonces).
+ */
+async function setPropertyStatus(id: number, action: 'approve' | 'reject' | 'block', reason?: string, expectedUpdatedAt?: Date) {
   const status = { approve: 'published', reject: 'rejected', block: 'blocked' }[action];
   // published_at = primera aprobación (lo usan las novedades del estudiante); una re-aprobación tras editar no cuenta como nuevo
   const r = await exec(`UPDATE properties SET
       published_at=IF(?='published' AND published_at IS NULL, NOW(), published_at),
       last_confirmed_at=IF(?='published', NOW(), last_confirmed_at),
-      status=?, reject_reason=? WHERE id=?`, [status, status, status, action === 'approve' ? null : reason ?? null, id]);
+      status=?, reject_reason=? WHERE id=?${expectedUpdatedAt ? ' AND updated_at=?' : ''}`,
+    [status, status, status, action === 'approve' ? null : reason ?? null, id, ...(expectedUpdatedAt ? [expectedUpdatedAt] : [])]);
   return r.affectedRows ? status : null;
 }
 
@@ -75,8 +88,9 @@ adminRouter.patch('/admin/reports/:id', ah(async (req, res) => {
     await close('actioned', "property_id=? AND status='open'", [r.property_id]);
   } else {
     if (r.owner_id === req.user!.id || r.owner_role === 'admin') throw new HttpError(400, 'No se puede suspender a un administrador desde aquí.');
-    // Suspendido: no puede ingresar y sus anuncios dejan de mostrarse y de recibir contactos
-    await exec("UPDATE users SET status='suspended' WHERE id=?", [r.owner_id]);
+    // Suspendido: no puede ingresar y sus anuncios dejan de mostrarse y de recibir contactos.
+    // session_version+1: las sesiones abiertas no vuelven a valer si después se reactiva la cuenta
+    await exec("UPDATE users SET status='suspended', session_version=session_version+1 WHERE id=?", [r.owner_id]);
     await close('actioned', "status='open' AND property_id IN (SELECT id FROM properties WHERE owner_id=?)", [r.owner_id]);
   }
   res.json({ ok: true });
@@ -101,7 +115,7 @@ adminRouter.post('/admin/users', ah(async (req, res) => {
   const d = z.object({
     full_name: z.string().trim().min(2).max(120),
     email: z.string().trim().toLowerCase().email().max(160),
-    whatsapp: z.string().trim().max(25).optional().nullable(),
+    whatsapp: waOptional,
     role: z.enum(ROLES),
     password: z.string().min(8).max(100).optional().or(z.literal('')),
   }).parse(req.body);
@@ -109,7 +123,7 @@ adminRouter.post('/admin/users', ah(async (req, res) => {
   if (dup) throw new HttpError(409, 'Ya existe una cuenta con ese correo.');
   const password = d.password || crypto.randomBytes(9).toString('base64url');
   const r = await exec('INSERT INTO users (role, full_name, email, password_hash, whatsapp) VALUES (?,?,?,?,?)',
-    [d.role, d.full_name, d.email, await bcrypt.hash(password, 12), (d.whatsapp || '').replace(/\D/g, '') || null]);
+    [d.role, d.full_name, d.email, await bcrypt.hash(password, 12), d.whatsapp]);
   res.status(201).json({ id: r.insertId, password: d.password ? null : password });
 }));
 
@@ -117,8 +131,15 @@ adminRouter.patch('/admin/users/:id', ah(async (req, res) => {
   const d = z.object({ status: z.enum(['active', 'suspended']).optional(), role: z.enum(ROLES).optional() }).parse(req.body);
   const id = Number(req.params.id);
   if (id === req.user!.id) throw new HttpError(400, 'No puedes cambiar tu propia cuenta desde aquí.');
-  if (d.status) await exec('UPDATE users SET status=? WHERE id=?', [d.status, id]);
-  if (d.role) await exec('UPDATE users SET role=? WHERE id=?', [d.role, id]);
+  if (!d.status && !d.role) throw new HttpError(400, 'No hay cambios para guardar.');
+  // Cambiar el estado o el rol cierra las sesiones abiertas (session_version+1): al reactivar una cuenta suspendida,
+  // las cookies anteriores no vuelven a valer (también las de suspensiones previas a este cambio), y con un rol nuevo
+  // la persona entra de nuevo. session_version va primero: MySQL evalúa el SET en orden y compara con los valores actuales.
+  const st = d.status ?? null, role = d.role ?? null;
+  const r = await exec(`UPDATE users SET
+      session_version=session_version+IF((? IS NOT NULL AND status<>?) OR (? IS NOT NULL AND role<>?), 1, 0),
+      status=COALESCE(?, status), role=COALESCE(?, role) WHERE id=?`, [st, st, role, role, st, role, id]);
+  if (!r.affectedRows) throw new HttpError(404, 'Usuario no encontrado.');
   res.json({ ok: true });
 }));
 
@@ -162,8 +183,21 @@ adminRouter.put('/admin/universities/:id', ah(async (req, res) => {
   res.json({ ok: true });
 }));
 adminRouter.delete('/admin/universities/:id', ah(async (req, res) => {
-  await exec('DELETE FROM universities WHERE id=?', [Number(req.params.id)]);
-  res.json({ ok: true });
+  const id = Number(req.params.id);
+  // rental_requests.near_university_id es ON DELETE SET NULL y sin universidad la solicitud coincide con cualquier zona:
+  // el WhatsApp del estudiante llegaría a propietarios fuera del radio que eligió. Por eso las solicitudes activas que la usan
+  // se pausan antes de borrarla; el estudiante las reactiva eligiendo otra referencia.
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    // FOR UPDATE: una solicitud que se cree o edite con esta universidad mientras tanto espera y luego falla por la FK
+    const [[u]]: any = await conn.query('SELECT id FROM universities WHERE id=? FOR UPDATE', [id]);
+    if (!u) throw new HttpError(404, 'Universidad no encontrada.');
+    const [r]: any = await conn.query('UPDATE rental_requests SET active=0 WHERE near_university_id=? AND active=1', [id]);
+    await conn.query('DELETE FROM universities WHERE id=?', [id]);
+    await conn.commit();
+    res.json({ ok: true, paused_requests: Number(r.affectedRows || 0) });
+  } catch (e) { await conn.rollback(); throw e; } finally { conn.release(); }
 }));
 
 adminRouter.get('/admin/stats', ah(async (_req, res) => {

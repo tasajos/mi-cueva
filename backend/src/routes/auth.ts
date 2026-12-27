@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import { q, exec } from '../db';
-import { ah, HttpError, digits, RateLimiter } from '../util';
+import { ah, HttpError, RateLimiter, waOptional } from '../util';
 import { setSession, clearSession, requireAuth } from '../auth';
 
 export const authRouter = Router();
@@ -18,15 +18,15 @@ const registerSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(160),
   password: z.string().min(8, 'mínimo 8 caracteres').max(100),
   role: z.enum(['student', 'owner']),
-  whatsapp: z.string().max(25).optional().nullable(),
+  whatsapp: waOptional,
   university_id: z.coerce.number().int().positive().optional().nullable(),
 });
 
 authRouter.post('/auth/register', ah(async (req, res) => {
   if (!registerByIp.hit(req.ip || '')) throw new HttpError(429, 'Demasiados registros desde esta conexión. Intenta en una hora.');
   const d = registerSchema.parse(req.body);
-  const wa = d.whatsapp ? digits(d.whatsapp) : null;
-  if (d.role === 'owner' && (!wa || wa.length < 8)) throw new HttpError(400, 'El propietario necesita un número de WhatsApp con código de país.');
+  const wa = d.whatsapp;
+  if (d.role === 'owner' && !wa) throw new HttpError(400, 'El propietario necesita un número de WhatsApp con código de país.');
   const exists = await q('SELECT id FROM users WHERE email=?', [d.email]);
   if (exists.length) throw new HttpError(409, 'Ya existe una cuenta con ese correo.');
   const hash = await bcrypt.hash(d.password, 10);
@@ -54,17 +54,18 @@ authRouter.post('/auth/login', ah(async (req, res) => {
 
 authRouter.post('/auth/logout', (_req, res) => { clearSession(res); res.json({ ok: true }); });
 
-authRouter.get('/me', (req, res) => { res.json(req.user ?? null); });
+// Si la base falló al leer la sesión, /me responde 500 (no "sin sesión") para que la interfaz ofrezca reintentar
+authRouter.get('/me', (req, res, next) => { if (req.authError) return next(req.authError); res.json(req.user ?? null); });
 
 const profileSchema = z.object({
   full_name: z.string().trim().min(2).max(120),
-  whatsapp: z.string().max(25).optional().nullable(),
+  whatsapp: waOptional,
   university_id: z.coerce.number().int().positive().optional().nullable(),
 });
 authRouter.put('/me', requireAuth, ah(async (req, res) => {
   const d = profileSchema.parse(req.body);
   await exec('UPDATE users SET full_name=?, whatsapp=?, university_id=? WHERE id=?',
-    [d.full_name, d.whatsapp ? digits(d.whatsapp) : null, d.university_id ?? null, req.user!.id]);
+    [d.full_name, d.whatsapp, d.university_id ?? null, req.user!.id]);
   res.json({ ok: true });
 }));
 

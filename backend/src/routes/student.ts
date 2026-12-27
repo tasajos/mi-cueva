@@ -44,6 +44,9 @@ const reqSchema = z.object({
   radius_m: z.coerce.number().int().min(200).max(20000).default(2000),
   notes: z.string().trim().max(500).optional().nullable(),
   active: z.coerce.boolean().default(true),
+  // Vacío o null = sin límite
+  move_by: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'fecha inválida'), z.literal(''), z.null()]).optional().transform(v => v || null),
+  max_months: z.union([z.coerce.number().int().min(1).max(60), z.literal(''), z.null()]).optional().transform(v => v || null),
 });
 
 studentRouter.get('/student/requests', ah(async (req, res) => {
@@ -55,17 +58,17 @@ studentRouter.post('/student/requests', ah(async (req, res) => {
   const d = reqSchema.parse(req.body);
   const [{ n }] = await q('SELECT COUNT(*) AS n FROM rental_requests WHERE student_id=?', [req.user!.id]);
   if (n >= 10) throw new HttpError(400, 'Puedes tener hasta 10 solicitudes. Borra alguna para crear otra.');
-  const r = await exec(`INSERT INTO rental_requests (student_id,max_price,type,needs_garage,has_pets,needs_internet,water_pref,needs_transport,near_university_id,radius_m,notes,active)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, [req.user!.id, d.max_price ?? null, d.type ?? null, d.needs_garage, d.has_pets, d.needs_internet, d.water_pref,
-    d.needs_transport, d.near_university_id ?? null, d.radius_m, d.notes ?? null, d.active]);
+  const r = await exec(`INSERT INTO rental_requests (student_id,max_price,type,needs_garage,has_pets,needs_internet,water_pref,needs_transport,near_university_id,radius_m,notes,active,move_by,max_months)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [req.user!.id, d.max_price ?? null, d.type ?? null, d.needs_garage, d.has_pets, d.needs_internet, d.water_pref,
+    d.needs_transport, d.near_university_id ?? null, d.radius_m, d.notes ?? null, d.active, d.move_by, d.max_months]);
   res.status(201).json({ id: r.insertId });
 }));
 
 studentRouter.put('/student/requests/:id', ah(async (req, res) => {
   const d = reqSchema.parse(req.body);
-  const r = await exec(`UPDATE rental_requests SET max_price=?,type=?,needs_garage=?,has_pets=?,needs_internet=?,water_pref=?,needs_transport=?,near_university_id=?,radius_m=?,notes=?,active=?
+  const r = await exec(`UPDATE rental_requests SET max_price=?,type=?,needs_garage=?,has_pets=?,needs_internet=?,water_pref=?,needs_transport=?,near_university_id=?,radius_m=?,notes=?,active=?,move_by=?,max_months=?
     WHERE id=? AND student_id=?`, [d.max_price ?? null, d.type ?? null, d.needs_garage, d.has_pets, d.needs_internet, d.water_pref, d.needs_transport,
-    d.near_university_id ?? null, d.radius_m, d.notes ?? null, d.active, Number(req.params.id), req.user!.id]);
+    d.near_university_id ?? null, d.radius_m, d.notes ?? null, d.active, d.move_by, d.max_months, Number(req.params.id), req.user!.id]);
   if (!r.affectedRows) throw new HttpError(404, 'Solicitud no encontrada.');
   res.json({ ok: true });
 }));
@@ -109,9 +112,12 @@ studentRouter.get('/student/inquiries', ah(async (req, res) => {
   res.json(inqs.map((i: any) => ({ ...i, message: cleanRich(i.message), items: items.filter((x: any) => x.inquiry_id === i.id).map((x: any) => ({ ...x, reply: x.reply ? cleanRich(x.reply) : null })) })));
 }));
 
-// Marca como vistas las respuestas (para el contador del menú)
+// Marca como vistas las respuestas que la bandeja mostró (para el contador del menú). Solo esos IDs: las que llegaron
+// después del GET o quedaron fuera de las 100 consultas cargadas siguen sin leer.
 studentRouter.post('/student/inquiries/seen', ah(async (req, res) => {
-  await exec('UPDATE inquiry_items ii JOIN inquiries i ON i.id=ii.inquiry_id SET ii.seen_by_student=1 WHERE i.student_id=? AND ii.reply IS NOT NULL', [req.user!.id]);
+  const { item_ids } = z.object({ item_ids: z.array(z.coerce.number().int().positive()).max(500).default([]) }).parse(req.body ?? {});
+  if (item_ids.length) await exec(`UPDATE inquiry_items ii JOIN inquiries i ON i.id=ii.inquiry_id SET ii.seen_by_student=1
+    WHERE i.student_id=? AND ii.reply IS NOT NULL AND ii.id IN (?)`, [req.user!.id, item_ids]);
   res.json({ ok: true });
 }));
 
@@ -122,14 +128,17 @@ studentRouter.get('/student/inquiries/unread', ah(async (req, res) => {
 
 // ----- Novedades: inmuebles nuevos que coinciden con lo que busco y bajas de precio en favoritos -----
 // Usa la ubicación pública: con la exacta, variando el radio de la solicitud se podría deducir dónde está el inmueble
+const MAX_FRESH = 30;
 async function alerts(uid: number) {
-  const fresh = await q(`SELECT DISTINCT p.* FROM rental_requests r
+  // Los MAX_FRESH más antiguos desde la última visita (y se muestran del más nuevo al más viejo): al marcarlos como vistos
+  // hasta el published_at mayor mostrado, los que no entraron (más nuevos) siguen pendientes para la próxima vez
+  const fresh = await q(`SELECT * FROM (SELECT DISTINCT p.* FROM rental_requests r
       JOIN users me ON me.id=r.student_id
       LEFT JOIN universities un ON un.id=r.near_university_id
       JOIN properties p ON p.status='published' AND p.published_at > COALESCE(me.alerts_seen_at, NOW() - INTERVAL 14 DAY)
     WHERE r.student_id=? AND r.active=1 AND ${OWNER_ACTIVE}
       AND ${matchSql('p.public_lat', 'p.public_lng')}
-    ORDER BY p.published_at DESC LIMIT 30`, [uid]);
+    ORDER BY p.published_at, p.id LIMIT ${MAX_FRESH}) x ORDER BY x.published_at DESC, x.id DESC`, [uid]);
   const drops = await q(`SELECT p.*, f.price_at_save AS old_price FROM favorites f JOIN properties p ON p.id=f.property_id
     WHERE f.user_id=? AND p.status='published' AND ${OWNER_ACTIVE} AND f.price_at_save IS NOT NULL AND p.price_month < f.price_at_save
     ORDER BY f.created_at DESC`, [uid]);
@@ -149,9 +158,16 @@ studentRouter.get('/student/alerts/count', ah(async (req, res) => {
   res.json({ n: fresh.length + drops.length });
 }));
 
-// Marca como vistas: lo publicado hasta ahora deja de ser "nuevo" y el precio actual pasa a ser la referencia
+// Marca como visto solo lo que se mostró: lo publicado hasta el published_at mayor de la lista deja de ser "nuevo"
+// y, en los favoritos con baja que se mostraron, el precio actual pasa a ser la referencia
 studentRouter.post('/student/alerts/seen', ah(async (req, res) => {
-  await exec('UPDATE users SET alerts_seen_at=NOW() WHERE id=?', [req.user!.id]);
-  await exec('UPDATE favorites f JOIN properties p ON p.id=f.property_id SET f.price_at_save=p.price_month WHERE f.user_id=?', [req.user!.id]);
+  const d = z.object({
+    fresh_until: z.coerce.date().optional().nullable(),
+    drop_ids: z.array(z.coerce.number().int().positive()).max(500).default([]),
+  }).parse(req.body ?? {});
+  const uid = req.user!.id;
+  // Nunca retrocede ni pasa de ahora (el valor lo manda el navegador)
+  if (d.fresh_until) await exec('UPDATE users SET alerts_seen_at=LEAST(GREATEST(COALESCE(alerts_seen_at, ?), ?), NOW()) WHERE id=?', [d.fresh_until, d.fresh_until, uid]);
+  if (d.drop_ids.length) await exec('UPDATE favorites f JOIN properties p ON p.id=f.property_id SET f.price_at_save=p.price_month WHERE f.user_id=? AND f.property_id IN (?)', [uid, d.drop_ids]);
   res.json({ ok: true });
 }));

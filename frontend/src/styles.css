@@ -584,13 +584,19 @@ tr.editing td{background:#FFF7E6}
 .fpanel .sel .si{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:#EEF2F7;color:#3D5A80}
 .fpanel .sel .sl{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#7A869A}
 .fpanel .sel select{font-weight:600;color:#1F2A44;cursor:pointer}
+.fpanel .sel input[type=date]{border:0;background:transparent;font:inherit;font-weight:600;font-size:14px;color:#1F2A44;height:34px;padding:0 4px;cursor:pointer}
+.fpanel .sel input[type=date]:focus{outline:none}
 @media (max-width:720px){
+  .fpanel .sel input[type=date]{min-width:0;flex:1;padding:0 2px}
   .fpanel{padding:12px;border-radius:14px}
   .fpanel .chips{flex-wrap:nowrap;overflow-x:auto;margin:0 -12px;padding:2px 12px 4px}
   .fpanel .sels{display:grid;grid-template-columns:1fr 1fr}
-  .fpanel .sel{min-width:0}
+  .fpanel .sel{min-width:0;height:52px;display:grid;grid-template-columns:30px minmax(0,1fr);grid-template-rows:auto auto;align-content:center;column-gap:8px;row-gap:0}
+  .fpanel .sel .si{grid-row:1 / 3;align-self:center}
   .fpanel .sel select{min-width:0;flex:1;padding:0 2px}
-  .fpanel .sel .sl{display:none}
+  /* El nombre va arriba del valor: varios filtros dicen «Sin límite» y solo con el icono no se distinguen */
+  .fpanel .sel .sl{font-size:10px;line-height:14px;letter-spacing:.03em;padding-left:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fpanel .sel select,.fpanel .sel input[type=date]{height:24px;width:100%}
 }
 
 /* ---------- Transporte: ¿Cómo llego en trufi o micro? ---------- */
@@ -868,6 +874,10 @@ table.t.cmp .cph img{width:100%;height:100%;object-fit:cover}
 table.t.cmp td.best{background:#ECFDF5;color:#065F46;font-weight:600}
 table.t.cmp .yes{color:#1D6E64;font-weight:600}
 table.t.cmp .no{color:var(--mute)}
+table.t.cmp .note.warn{color:#9A5B00;font-weight:600}
+table.t.cmp .cmplines{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+table.t.cmp .cmplines .trchip{font-size:12px;padding:2px 7px}
+table.t.cmp a.note{display:inline-block;margin-top:2px;text-decoration:underline}
 
 /* ---------- Costo mensual estimado ---------- */
 .cond.costs .tot{font-size:16px}

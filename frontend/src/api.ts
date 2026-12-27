@@ -30,4 +30,8 @@ export interface Property {
   created_at: string; updated_at: string; distance_m?: number | null; owner_name?: string; owner_email?: string;
   photos: Photo[]; amenities: Amenity[]; transport: Transport[]; isFavorite?: boolean;
   transit_lines?: number; transit_near?: { id: string; ref: string; name: string; kind: string; distance_m: number }[];
+  /** Solo en el comparador, con una universidad elegida: cómo llegar desde la zona pública. */
+  commute?: Commute;
 }
+/** walk = conviene caminar · transit = mejor opción en trufi/micro · none = sin ruta conocida. */
+export interface Commute { kind: 'walk' | 'transit' | 'none'; minutes: number | null; legs: { kind: string; ref: string; name: string }[]; walk_m: number; fare: number | null }

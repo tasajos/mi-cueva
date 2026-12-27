@@ -8,8 +8,12 @@ import { SelectToggle } from '../inquiry';
 import { CompareToggle } from '../compare';
 
 type Sort = 'dist' | 'price' | 'total';
-interface Filters { pets: boolean; garage: boolean; internet: '' | 'any' | 'own' | 'shared'; water: '' | 'shared' | 'own' | 'included'; transport: boolean; furnished: boolean; bathroom: boolean; type: string; maxPrice: string; gender: string; radius: number; sort: Sort }
-const F0: Filters = { pets: false, garage: false, internet: '', water: '', transport: false, furnished: false, bathroom: false, type: '', maxPrice: '', gender: '', radius: 1500, sort: 'dist' };
+/**
+ * maxTotal: alquiler + gastos informados · maxEntry: primer mes + garantía · allCosts: solo con todos los gastos informados
+ * moveBy: 'AAAA-MM-DD' (libre para esa fecha) · maxMonths: contrato mínimo de hasta N meses
+ */
+interface Filters { pets: boolean; garage: boolean; internet: '' | 'any' | 'own' | 'shared'; water: '' | 'shared' | 'own' | 'included'; transport: boolean; furnished: boolean; bathroom: boolean; type: string; maxPrice: string; maxTotal: string; maxEntry: string; allCosts: boolean; moveBy: string; maxMonths: string; gender: string; radius: number; sort: Sort }
+const F0: Filters = { pets: false, garage: false, internet: '', water: '', transport: false, furnished: false, bathroom: false, type: '', maxPrice: '', maxTotal: '', maxEntry: '', allCosts: false, moveBy: '', maxMonths: '', gender: '', radius: 1500, sort: 'dist' };
 const load = <T,>(k: string, d: T): T => { try { const v = sessionStorage.getItem(k); return v ? { ...d, ...JSON.parse(v) } : d; } catch { return d; } };
 
 const SLIDES = [
@@ -122,6 +126,8 @@ export default function Home() {
     if (f.furnished) qs.set('furnished', '1'); if (f.bathroom) qs.set('bathroom', '1');
     if (f.internet) qs.set('internet', f.internet); if (f.water) qs.set('water', f.water);
     if (f.type) qs.set('type', f.type); if (f.maxPrice) qs.set('maxPrice', f.maxPrice); if (f.gender) qs.set('gender', f.gender);
+    if (f.maxTotal) qs.set('maxTotal', f.maxTotal); if (f.maxEntry) qs.set('maxEntry', f.maxEntry); if (f.allCosts) qs.set('allCosts', '1');
+    if (f.moveBy) qs.set('moveBy', f.moveBy); if (f.maxMonths) qs.set('maxMonths', f.maxMonths);
     if (f.sort !== 'dist') qs.set('sort', f.sort);
     let alive = true;
     // Si una búsqueda vieja falla después de otra nueva, no debe vaciar los resultados actuales
@@ -183,10 +189,15 @@ export default function Home() {
         <button className="chip" style={FC.transport} aria-pressed={f.transport} onClick={() => set({ transport: !f.transport })}><span className="dot"><Icon n="bus" s={16} /></span>Transporte cerca</button>
         <button className="chip" style={FC.furnished} aria-pressed={f.furnished} onClick={() => set({ furnished: !f.furnished })}><span className="dot"><Icon n="sofa" s={16} /></span>Amoblado</button>
         <button className="chip" style={FC.bathroom} aria-pressed={f.bathroom} onClick={() => set({ bathroom: !f.bathroom })}><span className="dot"><Icon n="bath" s={16} /></span>Baño privado</button>
+        <button className="chip" style={FC.water} aria-pressed={f.allCosts} title="Solo anuncios que informan luz, agua, internet y expensas (o los incluyen en el precio)" onClick={() => set({ allCosts: !f.allCosts })}><span className="dot"><Icon n="wallet" s={16} /></span>Gastos informados</button>
         </div>
         <div className="sels">
         <label className="sel"><span className="si"><Icon n="home" s={15} /></span><span className="sl">Tipo</span><select value={f.type} onChange={e => set({ type: e.target.value })}><option value="">Todos</option>{Object.entries(TYPE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         <label className="sel"><span className="si"><Icon n="bolt" s={15} /></span><span className="sl">Hasta</span><select value={f.maxPrice} onChange={e => set({ maxPrice: e.target.value })}><option value="">Sin límite</option>{[500, 800, 1000, 1500, 2000, 3000].map(n => <option key={n} value={n}>{money(n)}</option>)}</select></label>
+        <label className="sel" title="Alquiler más los gastos que informó el propietario"><span className="si"><Icon n="wallet" s={15} /></span><span className="sl">Total/mes</span><select value={f.maxTotal} onChange={e => set({ maxTotal: e.target.value })}><option value="">Sin límite</option>{[600, 800, 1000, 1200, 1500, 2000, 3000].map(n => <option key={n} value={n}>{`hasta ${money(n)}`}</option>)}</select></label>
+        <label className="sel" title="Lo que pagas al entrar: primer mes más garantía"><span className="si"><Icon n="key" s={15} /></span><span className="sl">Para entrar</span><select value={f.maxEntry} onChange={e => set({ maxEntry: e.target.value })}><option value="">Sin límite</option>{[800, 1000, 1500, 2000, 3000, 4000].map(n => <option key={n} value={n}>{`hasta ${money(n)}`}</option>)}</select></label>
+        <label className="sel" title="Solo lugares libres para esa fecha"><span className="si"><Icon n="cal" s={15} /></span><span className="sl">Me mudo antes del</span><input type="date" aria-label="Me mudo antes del" value={f.moveBy} onChange={e => set({ moveBy: e.target.value })} /></label>
+        <label className="sel" title="Descarta los que exigen un contrato más largo"><span className="si"><Icon n="cal" s={15} /></span><span className="sl">Contrato</span><select value={f.maxMonths} onChange={e => set({ maxMonths: e.target.value })}><option value="">Cualquiera</option>{[3, 6, 12].map(n => <option key={n} value={n}>{`hasta ${n} meses`}</option>)}</select></label>
         <label className="sel"><span className="si"><Icon n="users" s={15} /></span><span className="sl">Para</span><select value={f.gender} onChange={e => set({ gender: e.target.value })}><option value="">Todos</option><option value="women">Mujeres</option><option value="men">Varones</option></select></label>
         <label className="sel"><span className="si"><Icon n="pin" s={15} /></span><span className="sl">Radio</span><select value={f.radius} onChange={e => set({ radius: Number(e.target.value) })}>{[500, 1000, 1500, 2000, 3000].map(n => <option key={n} value={n}>{n < 1000 ? `${n} m` : `${n / 1000} km`}</option>)}</select></label>
         <label className="sel"><span className="si"><Icon n="list" s={15} /></span><span className="sl">Ordenar</span><select value={f.sort} onChange={e => set({ sort: e.target.value as Sort })}><option value="dist">Más cerca</option><option value="price">Menor alquiler</option><option value="total">Menor costo total</option></select></label>

@@ -62,6 +62,8 @@ export const matchSql = (lat: string, lng: string) => `(r.max_price IS NULL OR p
       AND (r.needs_internet=0 OR p.internet<>'none')
       AND (r.water_pref='any' OR r.water_pref=p.water)
       AND (r.needs_transport=0 OR p.transit_lines>0 OR EXISTS (SELECT 1 FROM property_transport t WHERE t.property_id=p.id))
+      AND (r.move_by IS NULL OR p.available_from IS NULL OR p.available_from<=r.move_by)
+      AND (r.max_months IS NULL OR p.min_months<=r.max_months)
       AND (un.id IS NULL OR 6371000*2*ASIN(SQRT(POW(SIN(RADIANS(${lat}-un.lat)/2),2)+COS(RADIANS(un.lat))*COS(RADIANS(${lat}))*POW(SIN(RADIANS(${lng}-un.lng)/2),2))) <= r.radius_m)`;
 
 // ----- Denuncias -----

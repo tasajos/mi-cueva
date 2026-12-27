@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
 
 export const ah = (fn: (req: Request, res: Response, next: NextFunction) => Promise<any>): RequestHandler =>
   (req, res, next) => { fn(req, res, next).catch(next); };
@@ -9,6 +9,8 @@ export function errorHandler(err: any, _req: Request, res: Response, _next: Next
     return res.status(400).json({ error: 'Revisa los datos: ' + err.issues.map(i => `${i.path.join('.') || 'dato'}: ${i.message}`).join('; ') });
   }
   if (err?.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: 'La foto pesa demasiado (máximo 5 MB).' });
+  // Más archivos que el cupo que le queda al inmueble (ver photoGate en owner.ts)
+  if (err?.code === 'LIMIT_UNEXPECTED_FILE' || err?.code === 'LIMIT_FILE_COUNT') return res.status(400).json({ error: 'Máximo 10 fotos por inmueble.' });
   console.error(err);
   res.status(err.status || 500).json({ error: err.expose ? err.message : 'Error interno. Intenta de nuevo.' });
 }
@@ -25,6 +27,12 @@ export function fuzz(lat: number, lng: number) {
 }
 
 export const digits = (s: string) => s.replace(/\D/g, '');
+
+/** WhatsApp con código de país: solo dígitos, de 8 a 15 (E.164). La columna es VARCHAR(20). */
+const waDigits = z.string().min(8, 'el WhatsApp debe tener al menos 8 dígitos, con código de país (591…)').max(15, 'el WhatsApp tiene demasiados dígitos');
+export const waSchema = z.string().max(40).transform(digits).pipe(waDigits);
+/** Igual que waSchema, pero vacío o null se guarda como null. */
+export const waOptional = z.string().max(40).nullish().transform(v => digits(v || '') || null).pipe(waDigits.nullable());
 
 /** Distancia que se muestra al público: en tramos de 50 m (nunca 0). */
 export const roundDist = (m: number) => Math.max(50, Math.round(m / 50) * 50);

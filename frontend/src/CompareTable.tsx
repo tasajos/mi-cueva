@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, type Property, type University } from './api';
 import { MAX_CMP, useCompare } from './compare';
 import { Cover, GARAGE, INTERNET, Icon, TYPE, WATER, availableFrom, b, costSummary, dist, money, walk } from './ui';
+import { KIND } from './pages/Transporte';
 
 /** Universidad elegida en la búsqueda: la distancia se calcula hacia ella (igual que la ficha). */
 export async function savedUni(): Promise<University | null> {
@@ -11,7 +12,27 @@ export async function savedUni(): Promise<University | null> {
   return (await api<University[]>('/universities').catch(() => [])).find(x => x.id === saved) || null;
 }
 
+/** Parámetros del comparador en la API: distancia y trayecto hacia la universidad elegida. */
+export const uniQs = (u: University | null) => u ? `&lat=${u.lat}&lng=${u.lng}&uni=${u.id}` : '';
+
 type Row = { label: string; cell: (p: Property) => ReactNode; key: (p: Property) => unknown; best?: (p: Property) => boolean };
+
+const fare = (n: number) => `Bs ${n.toLocaleString('es-BO', { maximumFractionDigits: 2 })}`;
+
+/** Cómo llegar a la universidad desde la zona pública del inmueble (el planificador no conoce la dirección exacta). */
+function CommuteCell({ p, uni }: { p: Property; uni?: University | null }) {
+  const c = p.commute;
+  if (!c) return <>—</>;
+  if (c.kind === 'walk') return <><b>{c.minutes} min a pie</b><div className="note">unos {dist(c.walk_m)} caminando</div></>;
+  if (c.kind === 'none') return <><span className="no">Sin ruta en trufi o micro</span><div className="note">{dist(c.walk_m)} en línea recta</div></>;
+  const ruta = uni ? `/transporte?${new URLSearchParams({ olat: String(p.public_lat), olng: String(p.public_lng), on: p.public_zone || p.title, dlat: String(uni.lat), dlng: String(uni.lng), dn: uni.name })}` : null;
+  return <>
+    <b>≈ {c.minutes} min</b>
+    <div className="cmplines">{c.legs.map((l, i) => <span key={i} className="trchip" style={{ ['--c' as any]: (KIND[l.kind] || KIND.bus).color }} title={l.name}><small>{(KIND[l.kind] || KIND.bus).label}</small>{l.ref}</span>)}</div>
+    <div className="note">{c.legs.length > 1 ? `${c.legs.length - 1} transbordo${c.legs.length > 2 ? 's' : ''}` : 'Directo'} · {dist(c.walk_m)} a pie{c.fare != null ? ` · pasaje ${fare(c.fare)}` : ''}</div>
+    {ruta && <Link className="note" to={ruta}>Ver la ruta en el mapa</Link>}
+  </>;
+}
 
 /** Tabla lado a lado. En verde, el mejor valor de cada fila; `current` marca la columna del inmueble que se está viendo. */
 export function CompareTable({ list, uni, current, onRemove, onlyDiff }: {
@@ -21,14 +42,21 @@ export function CompareTable({ list, uni, current, onRemove, onlyDiff }: {
     const v = list.map(f).filter((x): x is number => x != null);
     return v.length > 1 && new Set(v).size > 1 ? Math.min(...v) : null;
   };
-  const best = { price: min(p => Number(p.price_month)), total: min(p => costSummary(p).total), entry: min(p => costSummary(p).entry), dist: min(p => p.distance_m) };
+  const best = {
+    price: min(p => Number(p.price_month)), total: min(p => costSummary(p).total), entry: min(p => costSummary(p).entry), dist: min(p => p.distance_m),
+    commute: min(p => p.commute && p.commute.kind !== 'none' ? p.commute.minutes : null),
+  };
   const yes = (v: boolean, si: string, no: string) => <span className={v ? 'yes' : 'no'}>{v ? si : no}</span>;
   const rows: Row[] = [
     { label: 'Alquiler mensual', cell: p => <b>{money(p.price_month)}</b>, key: p => Number(p.price_month), best: p => Number(p.price_month) === best.price },
-    { label: 'Costo mensual estimado', cell: p => { const c = costSummary(p); return <>{money(c.total)}{c.missing.length > 0 && <div className="note">sin {c.missing.join(', ')}</div>}</>; }, key: p => costSummary(p).total, best: p => costSummary(p).total === best.total },
+    // Con gastos sin informar el total es menor que el real: se avisa cuáles faltan
+    { label: 'Costo mensual estimado', cell: p => { const c = costSummary(p); return <>{money(c.total)}{c.missing.length > 0 && <div className="note warn"><Icon n="bell" s={12} /> Faltan: {c.missing.join(', ')}</div>}</>; }, key: p => costSummary(p).total, best: p => costSummary(p).total === best.total },
     { label: 'Para entrar (1.er mes + garantía)', cell: p => money(costSummary(p).entry), key: p => costSummary(p).entry, best: p => costSummary(p).entry === best.entry },
     { label: 'Garantía', cell: p => p.deposit ? money(p.deposit) : 'No pide', key: p => Number(p.deposit || 0) },
     { label: uni ? `Distancia a ${uni.name}` : 'Distancia', cell: p => p.distance_m != null ? <>{dist(p.distance_m)}<div className="note">{walk(p.distance_m)}</div></> : '—', key: p => p.distance_m != null ? dist(p.distance_m) : '', best: p => p.distance_m != null && p.distance_m === best.dist },
+    { label: uni ? `Trayecto a ${uni.name}` : 'Trayecto', cell: p => <CommuteCell p={p} uni={uni} />,
+      key: p => p.commute ? `${p.commute.kind}|${p.commute.minutes}|${p.commute.legs.map(l => l.ref).join('>')}` : '',
+      best: p => !!p.commute && p.commute.kind !== 'none' && p.commute.minutes === best.commute },
     { label: 'Zona', cell: p => [p.public_zone, p.city].filter(Boolean).join(', '), key: p => [p.public_zone, p.city].filter(Boolean).join(', ') },
     { label: 'Tipo', cell: p => TYPE[p.type], key: p => p.type },
     { label: 'Baño', cell: p => yes(b(p.private_bathroom), 'Privado', 'Compartido'), key: p => b(p.private_bathroom) },
@@ -44,7 +72,8 @@ export function CompareTable({ list, uni, current, onRemove, onlyDiff }: {
     { label: 'Contrato mínimo', cell: p => `${p.min_months} ${p.min_months === 1 ? 'mes' : 'meses'}`, key: p => p.min_months },
     { label: 'Disponible', cell: p => availableFrom(p)?.replace('Disponible desde', 'Desde') || 'Ya', key: p => availableFrom(p) || '' },
   ];
-  const useful = list.some(p => p.distance_m != null) ? rows : rows.filter(r => !r.label.startsWith('Distancia'));
+  const useful = rows.filter(r => (!r.label.startsWith('Distancia') || list.some(p => p.distance_m != null))
+    && (!r.label.startsWith('Trayecto') || list.some(p => p.commute)));
   const shown = onlyDiff && list.length > 1 ? useful.filter(r => new Set(list.map(p => String(r.key(p)))).size > 1) : useful;
   const col = (p: Property) => p.id === current ? ' cur' : '';
   return <div className="tscroll"><table className="t cmp">
@@ -83,15 +112,18 @@ export function CompareSection({ p }: { p: Property }) {
     let alive = true;
     (async () => {
       const u = await savedUni();
-      const r = await api<Property[]>(`/properties/compare?ids=${key}${u ? `&lat=${u.lat}&lng=${u.lng}` : ''}`);
+      // Este inmueble también va en el pedido para traer su trayecto a la universidad
+      const r = await api<Property[]>(`/properties/compare?ids=${[p.id, ...others].join(',')}${uniQs(u)}`);
       if (!alive) return;
       setUni(u); setItems(r);
-      if (r.length < others.length) keep([...r.map(x => x.id), p.id]); // los que ya no están publicados salen
+      const rest = r.filter(x => x.id !== p.id);
+      if (rest.length < others.length) keep([...rest.map(x => x.id), p.id]); // los que ya no están publicados salen
     })().catch(() => { if (alive) setItems([]); });
     return () => { alive = false; };
   }, [key]); // eslint-disable-line
 
-  const list = [p, ...items.filter(x => others.includes(x.id))];
+  const mine = items.find(x => x.id === p.id);
+  const list = [mine?.commute ? { ...p, commute: mine.commute } : p, ...items.filter(x => others.includes(x.id))];
   // Primero los más parecidos en precio; se ofrecen los que aún no están en la tabla
   const sug = near.filter(x => !others.includes(x.id))
     .sort((a, c) => Math.abs(Number(a.price_month) - Number(p.price_month)) - Math.abs(Number(c.price_month) - Number(p.price_month))).slice(0, 6);

@@ -4,7 +4,7 @@ import { api, type Property, type University } from '../api';
 import { useAuth } from '../auth';
 import { useCompare } from '../compare';
 import { consultarEstos } from '../inquiry';
-import { CompareTable, savedUni } from '../CompareTable';
+import { CompareTable, savedUni, uniQs } from '../CompareTable';
 import { Empty, Icon, toastError } from '../ui';
 
 /** Comparar hasta 4 inmuebles lado a lado (la lista se guarda en el navegador). */
@@ -20,9 +20,9 @@ export default function Comparador() {
     if (!ids.length) { setItems([]); return; }
     let alive = true;
     (async () => {
-      // Distancia a la universidad elegida en la búsqueda (igual que la ficha)
+      // Distancia y trayecto en trufi/micro a la universidad elegida en la búsqueda (igual que la ficha)
       const u = await savedUni();
-      const r = await api<Property[]>(`/properties/compare?ids=${key}${u ? `&lat=${u.lat}&lng=${u.lng}` : ''}`);
+      const r = await api<Property[]>(`/properties/compare?ids=${key}${uniQs(u)}`);
       if (!alive) return;
       setUni(u); setItems(r);
       // Los que ya no están publicados salen del comparador

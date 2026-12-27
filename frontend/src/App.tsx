@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { AuthProvider, RequireRole, useAuth } from './auth';
 import { api } from './api';
-import { Icon, LogoMark, Toaster, WaIcon } from './ui';
+import { Icon, LogoMark, Toaster, WaIcon, toastError } from './ui';
 import owl from './assets/chakuy-owl.png';
 import chakuy from './assets/chakuy-logo.png';
 import Home from './pages/Home';
@@ -75,7 +75,10 @@ function Header() {
                 </div>
                 <div className="popline"><span className="navrole"><Icon n={ROLE_ICON[user.role] || 'user'} s={13} w={2.4} />Entraste como {ROLE_LABEL[user.role] || user.role}</span></div>
                 <Link to="/perfil"><Icon n="user" s={16} />Mi perfil y contraseña</Link>
-                <button type="button" onClick={async () => { await logout(); nav('/'); }}><Icon n="logout" s={16} />Cerrar sesión</button>
+                <button type="button" onClick={async () => {
+                  try { await logout(); nav('/'); }
+                  catch { toastError('No pudimos cerrar tu sesión. Revisa tu conexión e inténtalo de nuevo.'); }
+                }}><Icon n="logout" s={16} />Cerrar sesión</button>
               </div>
             )}
           </div>

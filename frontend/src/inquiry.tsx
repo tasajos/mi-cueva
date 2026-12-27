@@ -15,6 +15,17 @@ const save = (v: Sel[]) => { cur = v; localStorage.setItem(KEY, JSON.stringify(v
 
 // Abrir la ventana de consulta desde otra pantalla (p. ej. el comparador)
 const openers = new Set<() => void>();
+// Borrador del mensaje: vive en SelectBar, que nunca se desmonta
+const resetters = new Set<() => void>();
+/**
+ * Vacía la selección y vuelve al mensaje de ejemplo. Se usa al cerrar sesión y tras enviar: en un navegador compartido,
+ * el siguiente estudiante no debe ver lo que eligió ni lo que escribió el anterior. La selección de un invitado se mantiene
+ * al registrarse (es el flujo «elige y luego crea tu cuenta»).
+ */
+export function resetConsulta() {
+  save([]);
+  resetters.forEach(f => f());
+}
 /** Reemplaza la selección por estos inmuebles (máx. 5) y abre la ventana para enviar la consulta. */
 export function consultarEstos(items: Pick<Property, 'id' | 'title' | 'price_month'>[]) {
   save(items.slice(0, MAX_SEL).map(p => ({ id: p.id, title: p.title, price_month: Number(p.price_month) })));
@@ -56,6 +67,7 @@ export function SelectBar() {
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (!sel.length) setOpen(false); }, [sel.length]);
   useEffect(() => { const f = () => setOpen(true); openers.add(f); return () => { openers.delete(f); }; }, []);
+  useEffect(() => { const f = () => { setMsg(MSG0); setOpen(false); }; resetters.add(f); return () => { resetters.delete(f); }; }, []);
   // En las pantallas de ingreso y registro la barra solo estorba
   if (!sel.length || (user && user.role !== 'student') || pathname.startsWith('/ingresar')) return null;
   const vaciar = () => { const n = sel.length; clear(); toast(n === 1 ? 'Quitamos el inmueble de tu consulta.' : `Quitamos los ${n} inmuebles de tu consulta.`); };
@@ -64,7 +76,7 @@ export function SelectBar() {
     setBusy(true);
     try {
       await api('/student/inquiries', { body: { property_ids: sel.map(s => s.id), message: msg } });
-      clear(); toast('¡Consulta enviada! Te avisaremos aquí apenas te respondan.'); nav('/mis-consultas');
+      resetConsulta(); toast('¡Consulta enviada! Te avisaremos aquí apenas te respondan.'); nav('/mis-consultas');
     } catch (e: any) { toastError(e.message); } finally { setBusy(false); }
   };
   return <>

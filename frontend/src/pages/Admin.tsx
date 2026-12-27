@@ -17,7 +17,10 @@ function Inmuebles() {
     let reason: string | undefined;
     if (action === 'reject') { reason = await promptDialog({ title: 'Rechazar inmueble', message: `Escribe el motivo. Lo verá el propietario de "${p.title}".`, ok: 'Rechazar', placeholder: 'Ej.: faltan fotos del baño' }) || ''; if (!reason.trim()) return; }
     if (action === 'block') { reason = await promptDialog({ title: 'Bloquear inmueble', message: `"${p.title}" deja de mostrarse y el propietario no podrá volver a publicarlo por su cuenta. Escribe el motivo: lo verá el propietario.`, ok: 'Bloquear', placeholder: 'Ej.: datos de contacto falsos' }) || ''; if (!reason.trim()) return; }
-    try { await api(`/admin/properties/${p.id}`, { method: 'PATCH', body: { action, reason } }); toast(action === 'approve' ? 'Publicado' : action === 'reject' ? 'Rechazado' : 'Bloqueado'); load(); } catch (e: any) { toastError(e.message); }
+    // expected_updated_at: la versión que el admin tiene en pantalla. Si el propietario la editó después, la API responde 409
+    // y se recarga la lista para revisar la versión nueva.
+    try { await api(`/admin/properties/${p.id}`, { method: 'PATCH', body: { action, reason, expected_updated_at: p.updated_at } }); toast(action === 'approve' ? 'Publicado' : action === 'reject' ? 'Rechazado' : 'Bloqueado'); load(); }
+    catch (e: any) { toastError(e.message); if (e.status === 409) load(); }
   };
   const del = async (p: Property) => { if (!(await confirmDialog({ title: '¿Eliminar este inmueble?', message: `"${p.title}" se borrará definitivamente con sus fotos y consultas.`, ok: 'Eliminar', danger: true }))) return; try { await api(`/admin/properties/${p.id}`, { method: 'DELETE' }); } catch (e: any) { toastError(e.message); } load(); };
   return <>
@@ -187,7 +190,14 @@ export function Universidades({ canDelete }: { canDelete: boolean }) {
       {unis.map(u => <tr key={u.id} className={editId === u.id ? 'editing' : ''}><td><b>{u.name}</b></td><td>{u.city}</td><td className="note">{Number(u.lat).toFixed(5)}, {Number(u.lng).toFixed(5)}</td>
         <td><div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
           <button className="btn sm ghost" type="button" onClick={() => edit(u)}><Icon n="pin" s={15} />Editar ubicación</button>
-          {canDelete && <button className="btn sm danger" type="button" onClick={async () => { if (await confirmDialog({ title: '¿Eliminar universidad?', message: u.name, ok: 'Eliminar', danger: true })) { await run(() => api(`/admin/universities/${u.id}`, { method: 'DELETE' }), 'Universidad eliminada'); if (editId === u.id) reset(); } }}>Eliminar</button>}
+          {canDelete && <button className="btn sm danger" type="button" onClick={async () => {
+            if (!(await confirmDialog({ title: '¿Eliminar universidad?', message: `${u.name}. Las solicitudes de estudiantes que la usan como referencia se pausarán hasta que elijan otra (así su WhatsApp no llega a propietarios de cualquier zona).`, ok: 'Eliminar', danger: true }))) return;
+            try {
+              const { paused_requests: n } = await api<{ paused_requests: number }>(`/admin/universities/${u.id}`, { method: 'DELETE' });
+              toast(`Universidad eliminada.${n ? n === 1 ? ' Se pausó 1 solicitud de estudiante que la usaba.' : ` Se pausaron ${n} solicitudes de estudiantes que la usaban.` : ''}`);
+              load(); if (editId === u.id) reset();
+            } catch (e: any) { toastError(e.message); }
+          }}>Eliminar</button>}
         </div></td></tr>)}
     </tbody></table></div>
     <form ref={formRef} className={`grid2 box${editId ? ' editbox' : ''}`} onSubmit={async e => {

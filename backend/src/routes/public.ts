@@ -63,6 +63,14 @@ const searchSchema = z.object({
   bathroom: z.enum(['1']).optional(),
   gender: z.enum(['women', 'men']).optional(),
   maxPrice: z.coerce.number().positive().optional(),
+  // Costo mensual total (alquiler + gastos informados) y costo de entrada (primer mes + garantía)
+  maxTotal: z.coerce.number().positive().optional(),
+  maxEntry: z.coerce.number().positive().optional(),
+  // Solo anuncios con todos los gastos informados (o incluidos)
+  allCosts: z.enum(['1']).optional(),
+  // Me mudo antes de esta fecha / contrato de hasta N meses
+  moveBy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'fecha inválida').optional(),
+  maxMonths: z.coerce.number().int().min(1).max(60).optional(),
   type: z.enum(['room', 'shared_room', 'studio', 'apartment']).optional(),
   sort: z.enum(['dist', 'price', 'total']).default('dist'),
 });
@@ -88,6 +96,12 @@ publicRouter.get('/properties', ah(async (req, res) => {
   if (f.bathroom) where.push('p.private_bathroom=1');
   if (f.gender) { where.push("p.gender_policy IN ('any',?)"); params.push(f.gender); }
   if (f.maxPrice) { where.push('p.price_month<=?'); params.push(f.maxPrice); }
+  if (f.maxTotal) { where.push(`${TOTAL_SQL}<=?`); params.push(f.maxTotal); }
+  if (f.maxEntry) { where.push('p.price_month+COALESCE(p.deposit,0)<=?'); params.push(f.maxEntry); }
+  // Igual que costSummary().missing en el frontend: el agua incluida y la falta de internet no cuentan como faltantes
+  if (f.allCosts) where.push("p.cost_electricity IS NOT NULL AND (p.cost_water IS NOT NULL OR p.water='included') AND (p.cost_internet IS NOT NULL OR p.internet='none') AND p.cost_fees IS NOT NULL");
+  if (f.moveBy) { where.push('(p.available_from IS NULL OR p.available_from<=?)'); params.push(f.moveBy); }
+  if (f.maxMonths) { where.push('p.min_months<=?'); params.push(f.maxMonths); }
   if (f.type) { where.push('p.type=?'); params.push(f.type); }
   // Transporte: líneas reales de trufi/micro a menos de 350 m (guardado en transit_lines) o lo que declaró el propietario.
   // Se filtra en SQL para que el LIMIT no deje fuera inmuebles con transporte que están más lejos.
@@ -98,18 +112,46 @@ publicRouter.get('/properties', ah(async (req, res) => {
   res.json((await enrich(rows)).map((r: any) => ({ ...publicProperty(r), transit_lines: Number(r.transit_lines || 0) })));
 }));
 
+// ---- Trayecto al campus en trufi/micro (comparador) ----
+// kind: 'walk' = tan cerca que conviene caminar · 'transit' = mejor opción del planificador · 'none' = sin ruta conocida
+export interface Commute { kind: 'walk' | 'transit' | 'none'; minutes: number | null; legs: { kind: string; ref: string; name: string }[]; walk_m: number; fare: number | null }
+const commuteCache = new Map<string, Commute>();
+const COMMUTE_CACHE_MAX = 3000;
+/** Desde la ubicación pública (nunca la exacta). La clave incluye las coordenadas: si el inmueble o la universidad se mueven, se recalcula. */
+function commute(lat: number, lng: number, dlat: number, dlng: number): Commute {
+  const k = `${lat},${lng}>${dlat},${dlng}`;
+  const hit = commuteCache.get(k);
+  if (hit) return hit;
+  const straight = Math.hypot((lat - dlat) * 111320, (lng - dlng) * 111320 * Math.cos((lat * Math.PI) / 180));
+  const walkMin = (m: number) => Math.max(1, Math.round((m * 1.3) / 75)); // las calles no son en línea recta
+  let c: Commute;
+  const best = straight < 300 ? undefined : plan([lat, lng], [dlat, dlng])[0];
+  if (straight < 300 || (best && walkMin(straight) <= best.minutes)) c = { kind: 'walk', minutes: walkMin(straight), legs: [], walk_m: Math.round(straight * 1.3), fare: 0 };
+  else if (best) c = { kind: 'transit', minutes: best.minutes, legs: best.legs.map(l => ({ kind: l.kind, ref: l.ref, name: l.name })), walk_m: best.walk_start_m + best.walk_end_m + best.walk_transfer_m, fare: best.fare };
+  else c = { kind: 'none', minutes: null, legs: [], walk_m: Math.round(straight), fare: null };
+  if (commuteCache.size >= COMMUTE_CACHE_MAX) commuteCache.delete(commuteCache.keys().next().value!);
+  commuteCache.set(k, c);
+  return c;
+}
+
 // Comparador: hasta 4 inmuebles publicados, con la distancia al punto elegido. No suma vistas.
+// Con uni (id de universidad) agrega el trayecto en trufi/micro desde la ubicación pública hasta ella.
 publicRouter.get('/properties/compare', ah(async (req, res) => {
   const f = z.object({
     ids: z.string().regex(/^\d+(,\d+){0,3}$/, 'hasta 4 inmuebles'),
     lat: z.coerce.number().min(-90).max(90).optional(),
     lng: z.coerce.number().min(-180).max(180).optional(),
+    uni: z.coerce.number().int().positive().optional(),
   }).parse(req.query);
   const ids = [...new Set(f.ids.split(',').map(Number))];
   const hasPt = f.lat != null && f.lng != null;
   const rows = await q(`SELECT p.*, u.full_name AS owner_name${hasPt ? `, ${DIST_SQL} AS distance_m` : ''}
     FROM properties p JOIN users u ON u.id=p.owner_id WHERE p.id IN (?) AND ${VISIBLE}`, hasPt ? [f.lat, f.lat, f.lng, ids] : [ids]);
-  const full = (await enrich(rows)).map((r: any) => ({ ...publicProperty(r), transit_lines: Number(r.transit_lines || 0) }));
+  const [uni] = f.uni ? await q('SELECT lat, lng FROM universities WHERE id=?', [f.uni]) : [];
+  const full = (await enrich(rows)).map((r: any) => ({
+    ...publicProperty(r), transit_lines: Number(r.transit_lines || 0),
+    ...(uni ? { commute: commute(Number(r.public_lat), Number(r.public_lng), Number(uni.lat), Number(uni.lng)) } : {}),
+  }));
   res.json(ids.map(id => full.find((p: any) => p.id === id)).filter(Boolean));
 }));
 
@@ -120,7 +162,8 @@ publicRouter.get('/properties/:id', ah(async (req, res) => {
   const visible = p && p.status === 'published' && p.owner_status === 'active';
   const canSee = p && (visible || (u && (u.role === 'admin' || u.id === p.owner_id)));
   if (!canSee) throw new HttpError(404, 'No encontramos este inmueble.');
-  if (visible && (!u || u.id !== p.owner_id)) await exec('UPDATE properties SET views=views+1 WHERE id=?', [id]);
+  // updated_at=updated_at: una vista no es una edición (la moderación usa updated_at para detectar cambios del propietario)
+  if (visible && (!u || u.id !== p.owner_id)) await exec('UPDATE properties SET views=views+1, updated_at=updated_at WHERE id=?', [id]);
   const lat = Number(req.query.lat), lng = Number(req.query.lng);
   if (Number.isFinite(lat) && Number.isFinite(lng)) {
     const [d] = await q(`SELECT ${DIST_SQL} AS d FROM properties p WHERE p.id=?`, [lat, lat, lng, id]);

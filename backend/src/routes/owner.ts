@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { q, exec, pool } from '../db';
-import { ah, HttpError, fuzz, digits } from '../util';
+import { ah, HttpError, fuzz, waSchema, RateLimiter } from '../util';
 import { requireRole } from '../auth';
 import { cleanRich, richToText } from '../richtext';
 import { config } from '../config';
@@ -29,7 +29,7 @@ const propSchema = z.object({
   city: z.string().trim().min(2).max(80),
   lat: z.coerce.number().min(-90).max(90),
   lng: z.coerce.number().min(-180).max(180),
-  whatsapp: z.string().max(25),
+  whatsapp: waSchema,
   garage: z.enum(['none', 'car', 'motorcycle', 'both']).default('none'),
   pets_allowed: z.coerce.boolean().default(false),
   internet: z.enum(['none', 'own', 'shared']).default('none'),
@@ -85,7 +85,7 @@ ownerRouter.post('/owner/properties', ah(async (req, res) => {
     const [r]: any = await conn.query(`INSERT INTO properties (owner_id,title,description,type,price_month,deposit,address,public_zone,city,lat,lng,public_lat,public_lng,whatsapp,
       garage,pets_allowed,internet,water,furnished,private_bathroom,gender_policy,min_months,rules,available_from,cost_electricity,cost_water,cost_internet,cost_fees,
       transit_lines,last_confirmed_at,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),'pending')`,
-      [req.user!.id, d.title, d.description ?? null, d.type, d.price_month, d.deposit ?? null, d.address, d.public_zone, d.city, d.lat, d.lng, pub.lat, pub.lng, digits(d.whatsapp),
+      [req.user!.id, d.title, d.description ?? null, d.type, d.price_month, d.deposit ?? null, d.address, d.public_zone, d.city, d.lat, d.lng, pub.lat, pub.lng, d.whatsapp,
        d.garage, d.pets_allowed, d.internet, d.water, d.furnished, d.private_bathroom, d.gender_policy, d.min_months, d.rules ?? null,
        d.available_from, d.cost_electricity, d.cost_water, d.cost_internet, d.cost_fees, transitLinesAt(pub.lat, pub.lng)]);
     await saveRelations(conn, r.insertId, d);
@@ -96,30 +96,47 @@ ownerRouter.post('/owner/properties', ah(async (req, res) => {
 
 const BLOCKED_MSG = 'El equipo de Micueva bloqueó este anuncio. Escríbenos si crees que es un error.';
 const LIVE = ['published', 'paused', 'rented'];
+const CHANGED_MSG = 'El estado del anuncio cambió mientras tanto (por ejemplo, lo revisó el equipo de Micueva). Recarga la página y vuelve a intentarlo.';
 const same = (a: any, b: any) => String(a ?? '').trim() === String(b ?? '').trim();
+const num = (v: any) => v == null ? null : Number(v);
+const COST_KEYS = ['cost_electricity', 'cost_water', 'cost_internet', 'cost_fees'] as const;
+/** Transporte declarado, normalizado para comparar lo guardado con lo enviado sin importar el orden (0 m = sin dato). */
+const transportKey = (ts: { kind: string; name: string; distance_m?: number | null }[]) =>
+  ts.map(t => JSON.stringify([t.kind, String(t.name).trim(), Number(t.distance_m) || null])).sort().join('|');
 
 ownerRouter.put('/owner/properties/:id', ah(async (req, res) => {
-  const p = await ownProperty(Number(req.params.id), req.user!);
   const d = propSchema.parse(req.body);
-  const isAdmin = req.user!.role === 'admin';
-  const moved = Number(p.lat).toFixed(6) !== d.lat.toFixed(6) || Number(p.lng).toFixed(6) !== d.lng.toFixed(6);
-  const pub = moved ? fuzz(d.lat, d.lng) : { lat: Number(p.public_lat), lng: Number(p.public_lng) };
-  // Los cambios que un estafador usaría (contacto, textos, ubicación, precio) vuelven a revisión, salvo que edite el admin.
-  // Un anuncio bloqueado por el equipo sigue bloqueado aunque se edite.
-  const sensitive = moved || Number(p.price_month) !== d.price_month || !same(p.title, d.title) || !same(p.description, d.description)
-    || !same(p.address, d.address) || !same(p.public_zone, d.public_zone) || !same(p.whatsapp, digits(d.whatsapp)) || !same(p.rules, d.rules);
-  const needsReview = !isAdmin && p.status !== 'blocked' && (p.status === 'rejected' || (sensitive && LIVE.includes(p.status)));
-  const status = needsReview ? 'pending' : p.status;
+  const user = req.user!;
+  const isAdmin = user.role === 'admin';
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await conn.query(`UPDATE properties SET title=?,description=?,type=?,price_month=?,deposit=?,address=?,public_zone=?,city=?,lat=?,lng=?,public_lat=?,public_lng=?,whatsapp=?,
+    // FOR UPDATE: una moderación o un cambio de estado simultáneo espera a que termine esta edición, y la edición
+    // decide sobre el estado actual (no sobre uno leído antes, que un bloqueo del equipo podría haber cambiado)
+    const [[p]]: any = await conn.query('SELECT * FROM properties WHERE id=? FOR UPDATE', [Number(req.params.id)]);
+    if (!p || (p.owner_id !== user.id && !isAdmin)) throw new HttpError(404, 'No encontramos este inmueble.');
+    const [oldTransport]: any = await conn.query('SELECT kind, name, distance_m FROM property_transport WHERE property_id=?', [p.id]);
+    const moved = Number(p.lat).toFixed(6) !== d.lat.toFixed(6) || Number(p.lng).toFixed(6) !== d.lng.toFixed(6);
+    const pub = moved ? fuzz(d.lat, d.lng) : { lat: Number(p.public_lat), lng: Number(p.public_lng) };
+    // Los cambios que un estafador usaría (contacto, textos públicos, ubicación, precio, garantía y gastos) vuelven a revisión,
+    // salvo que edite el admin. Un anuncio bloqueado por el equipo sigue bloqueado aunque se edite.
+    // Mantener igual que sensitiveChanged en frontend/src/pages/Owner.tsx.
+    const sensitive = moved || Number(p.price_month) !== d.price_month || Number(p.deposit || 0) !== Number(d.deposit || 0)
+      || COST_KEYS.some(k => num(p[k]) !== d[k])
+      || !same(p.title, d.title) || !same(p.description, d.description) || !same(p.address, d.address) || !same(p.public_zone, d.public_zone)
+      || !same(p.city, d.city) || !same(p.whatsapp, d.whatsapp) || !same(p.rules, d.rules)
+      || transportKey(oldTransport) !== transportKey(d.transport);
+    const needsReview = !isAdmin && p.status !== 'blocked' && (p.status === 'rejected' || (sensitive && LIVE.includes(p.status)));
+    const status = needsReview ? 'pending' : p.status;
+    // updated_at=NOW() aunque solo cambien comodidades o transporte: así una aprobación de la versión anterior no se aplica
+    const [r]: any = await conn.query(`UPDATE properties SET title=?,description=?,type=?,price_month=?,deposit=?,address=?,public_zone=?,city=?,lat=?,lng=?,public_lat=?,public_lng=?,whatsapp=?,
       garage=?,pets_allowed=?,internet=?,water=?,furnished=?,private_bathroom=?,gender_policy=?,min_months=?,rules=?,available_from=?,
       cost_electricity=?,cost_water=?,cost_internet=?,cost_fees=?,transit_lines=?,last_confirmed_at=IF(?,NOW(),last_confirmed_at),
-      status=?,reject_reason=IF(?='pending',NULL,reject_reason) WHERE id=?`,
-      [d.title, d.description ?? null, d.type, d.price_month, d.deposit ?? null, d.address, d.public_zone, d.city, d.lat, d.lng, pub.lat, pub.lng, digits(d.whatsapp),
+      status=?,reject_reason=IF(?='pending',NULL,reject_reason),updated_at=NOW() WHERE id=? AND status=?`,
+      [d.title, d.description ?? null, d.type, d.price_month, d.deposit ?? null, d.address, d.public_zone, d.city, d.lat, d.lng, pub.lat, pub.lng, d.whatsapp,
        d.garage, d.pets_allowed, d.internet, d.water, d.furnished, d.private_bathroom, d.gender_policy, d.min_months, d.rules ?? null, d.available_from,
-       d.cost_electricity, d.cost_water, d.cost_internet, d.cost_fees, transitLinesAt(pub.lat, pub.lng), !isAdmin, status, status, p.id]);
+       d.cost_electricity, d.cost_water, d.cost_internet, d.cost_fees, transitLinesAt(pub.lat, pub.lng), !isAdmin, status, status, p.id, p.status]);
+    if (!r.affectedRows) throw new HttpError(409, CHANGED_MSG);
     await saveRelations(conn, p.id, d);
     await conn.commit();
     res.json({ id: p.id, status });
@@ -132,8 +149,10 @@ ownerRouter.patch('/owner/properties/:id/status', ah(async (req, res) => {
   if (p.status === 'blocked') throw new HttpError(403, BLOCKED_MSG);
   if (status === 'published' && !['paused', 'rented'].includes(p.status)) throw new HttpError(400, 'Solo puedes reactivar un inmueble pausado o alquilado ya aprobado.');
   if (status !== 'published' && !LIVE.includes(p.status)) throw new HttpError(400, 'Este inmueble aún no está publicado.');
-  // Volver a publicar cuenta como confirmar que sigue disponible
-  await exec('UPDATE properties SET status=?, last_confirmed_at=IF(?,NOW(),last_confirmed_at) WHERE id=?', [status, status === 'published', p.id]);
+  // Volver a publicar cuenta como confirmar que sigue disponible.
+  // AND status=?: si el equipo lo bloqueó (o pasó a revisión) después de leerlo, no se revierte
+  const r = await exec('UPDATE properties SET status=?, last_confirmed_at=IF(?,NOW(),last_confirmed_at) WHERE id=? AND status=?', [status, status === 'published', p.id, p.status]);
+  if (!r.affectedRows) throw new HttpError(409, CHANGED_MSG);
   res.json({ ok: true, status });
 }));
 
@@ -155,32 +174,72 @@ ownerRouter.delete('/owner/properties/:id', ah(async (req, res) => {
 // Se guardan en Google Drive (si está configurado) o en la carpeta uploads del servidor.
 fs.mkdirSync(config.uploadsDir, { recursive: true });
 const EXT: Record<string, string> = { 'image/png': '.png', 'image/webp': '.webp', 'image/jpeg': '.jpg' };
+const MAX_PHOTOS = 10;
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024, files: 10 },
+  limits: { fileSize: 5 * 1024 * 1024, files: MAX_PHOTOS },
   fileFilter: (_req, f, cb) => cb(null, f.mimetype in EXT),
 });
 
-async function guardarFoto(f: Express.Multer.File, propId: number): Promise<string> {
-  const name = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${EXT[f.mimetype]}`;
-  if (driveActivo()) return `/api/media/${await subirADrive(f.buffer, `inmueble-${propId}-${name}`, f.mimetype)}`;
-  await fs.promises.writeFile(path.join(config.uploadsDir, name), f.buffer);
+/** Tipo real según los primeros bytes: no se confía en el mimetype que declara el navegador. */
+function sniff(b: Buffer): string | null {
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (b.length >= 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
+async function guardarFoto(buffer: Buffer, type: string, propId: number): Promise<string> {
+  const name = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${EXT[type]}`;
+  if (driveActivo()) return `/api/media/${await subirADrive(buffer, `inmueble-${propId}-${name}`, type)}`;
+  await fs.promises.writeFile(path.join(config.uploadsDir, name), buffer);
   return `${config.uploadsUrl}/${name}`;
 }
 
-ownerRouter.post('/owner/properties/:id/photos', upload.array('photos', 10), ah(async (req, res) => {
-  const files = (req.files as Express.Multer.File[]) || [];
+// Multer guarda los archivos en memoria (hasta 10 × 5 MB por carga). Por cuenta: una carga a la vez y 30 por hora.
+const uploadsByUser = new RateLimiter(30, 60 * 60 * 1000);
+const uploading = new Set<number>();
+
+/** Antes de leer los archivos: frecuencia, dueño y cupo. Multer solo acepta los que aún caben en el inmueble. */
+const photoGate = ah(async (req, res, next) => {
+  const uid = req.user!.id;
+  if (uploading.has(uid)) throw new HttpError(429, 'Ya estás subiendo fotos. Espera a que termine esa carga.');
+  if (!uploadsByUser.hit(String(uid))) throw new HttpError(429, 'Subiste muchas fotos seguidas. Intenta de nuevo en una hora.');
+  uploading.add(uid);
+  res.once('close', () => uploading.delete(uid));
   const p = await ownProperty(Number(req.params.id), req.user!);
   const [{ n }] = await q('SELECT COUNT(*) AS n FROM property_photos WHERE property_id=?', [p.id]);
-  if (n + files.length > 10) throw new HttpError(400, 'Máximo 10 fotos por inmueble.');
+  const room = MAX_PHOTOS - Number(n);
+  if (room <= 0) throw new HttpError(400, 'Este inmueble ya tiene 10 fotos. Quita alguna para subir otra.');
+  upload.array('photos', room)(req, res, next);
+});
+
+ownerRouter.post('/owner/properties/:id/photos', photoGate, ah(async (req, res) => {
+  const files = (req.files as Express.Multer.File[]) || [];
   if (!files.length) throw new HttpError(400, 'Sube fotos en formato JPG, PNG o WEBP.');
+  const types = files.map(f => sniff(f.buffer));
+  if (types.some(t => !t)) throw new HttpError(400, 'Alguno de los archivos no es una foto JPG, PNG o WEBP válida.');
+  const id = Number(req.params.id);
   const urls: string[] = [];
-  try { for (const f of files) urls.push(await guardarFoto(f, p.id)); }
+  try { for (let i = 0; i < files.length; i++) urls.push(await guardarFoto(files[i].buffer, types[i]!, id)); }
   catch (e: any) { urls.forEach(removeFile); console.error('Error al guardar fotos:', e?.message); throw new HttpError(502, 'No se pudieron guardar las fotos. Intenta de nuevo.'); }
-  await exec('INSERT INTO property_photos (property_id, url, sort_order) VALUES ?', [urls.map((u, i) => [p.id, u, n + i])]);
-  // Fotos nuevas en un anuncio ya aprobado: el equipo las revisa antes de volver a mostrarlo (pueden llevar otros datos de contacto)
-  if (req.user!.role !== 'admin' && LIVE.includes(p.status)) await exec("UPDATE properties SET status='pending', reject_reason=NULL WHERE id=?", [p.id]);
-  res.status(201).json(await q('SELECT id, url FROM property_photos WHERE property_id=? ORDER BY sort_order, id', [p.id]));
+  // Registro y cambio de estado juntos. Si algo falla antes del commit, se borran los archivos ya subidos.
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    // Se vuelve a validar con el inmueble bloqueado: dos cargas simultáneas no superan el cupo y se usa el estado actual
+    const [[p]]: any = await conn.query('SELECT id, owner_id, status FROM properties WHERE id=? FOR UPDATE', [id]);
+    if (!p || (p.owner_id !== req.user!.id && req.user!.role !== 'admin')) throw new HttpError(404, 'No encontramos este inmueble.');
+    const [[{ n }]]: any = await conn.query('SELECT COUNT(*) AS n FROM property_photos WHERE property_id=?', [id]);
+    if (Number(n) + urls.length > MAX_PHOTOS) throw new HttpError(400, 'Máximo 10 fotos por inmueble.');
+    await conn.query('INSERT INTO property_photos (property_id, url, sort_order) VALUES ?', [urls.map((u, i) => [id, u, Number(n) + i])]);
+    // Fotos nuevas en un anuncio ya aprobado: el equipo las revisa antes de volver a mostrarlo (pueden llevar otros datos de contacto).
+    // updated_at cambia siempre: si el equipo estaba revisando la versión sin estas fotos, su aprobación no se aplica.
+    const review = req.user!.role !== 'admin' && LIVE.includes(p.status);
+    await conn.query(`UPDATE properties SET updated_at=NOW()${review ? ", status='pending', reject_reason=NULL" : ''} WHERE id=?`, [id]);
+    await conn.commit();
+  } catch (e) { await conn.rollback(); urls.forEach(removeFile); throw e; } finally { conn.release(); }
+  res.status(201).json(await q('SELECT id, url FROM property_photos WHERE property_id=? ORDER BY sort_order, id', [id]));
 }));
 
 ownerRouter.delete('/owner/photos/:photoId', ah(async (req, res) => {

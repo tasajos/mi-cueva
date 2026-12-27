@@ -41,11 +41,21 @@ export async function borrarDeDrive(id: string) {
 const cache = new Map<string, { data: Buffer; type: string }>();
 let bytes = 0;
 const MAX = Number(process.env.MEDIA_CACHE_MB || 64) * 1024 * 1024;
+// Descargas en curso: dos pedidos simultáneos de la misma foto comparten una sola descarga (y el contador de bytes no se duplica)
+const inflight = new Map<string, Promise<{ data: Buffer; type: string }>>();
 export async function fotoDrive(id: string) {
   const hit = cache.get(id);
   if (hit) { cache.delete(id); cache.set(id, hit); return hit; }
-  const f = await bajarDeDrive(id);
-  cache.set(id, f); bytes += f.data.length;
-  for (const [k, v] of cache) { if (bytes <= MAX) break; cache.delete(k); bytes -= v.data.length; }
-  return f;
+  let p = inflight.get(id);
+  if (!p) {
+    p = bajarDeDrive(id).then(f => {
+      const old = cache.get(id);
+      if (old) { cache.delete(id); bytes -= old.data.length; }
+      cache.set(id, f); bytes += f.data.length;
+      for (const [k, v] of cache) { if (bytes <= MAX) break; cache.delete(k); bytes -= v.data.length; }
+      return f;
+    }).finally(() => inflight.delete(id));
+    inflight.set(id, p);
+  }
+  return p;
 }
